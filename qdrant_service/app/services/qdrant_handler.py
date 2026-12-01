@@ -35,15 +35,6 @@ from collections.abc import Awaitable, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
-from qdrant_client import AsyncQdrantClient, models
-from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
-from tenacity import (
-    AsyncRetrying,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
-
 from app.domain import (
     CVE,
     CollectionHealth,
@@ -56,16 +47,23 @@ from app.domain import (
     IndexedMitre,
     IndexedRecord,
     MitreHit,
-    MitreItem,
+    SyncState,
     Tactic,
     Technique,
-    SyncState,
     from_iso,
     mitre_from_payload,
     normalize_cve_id,
     normalize_technique_id,
     point_id,
     to_iso,
+)
+from qdrant_client import AsyncQdrantClient, models
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+from tenacity import (
+    AsyncRetrying,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
 )
 
 if TYPE_CHECKING:

@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
+from app.domain import CVE, Reference, Severity, normalize_cve_id
 from tenacity import (
     AsyncRetrying,
     RetryCallState,
@@ -33,8 +34,6 @@ from tenacity import (
     stop_after_attempt,
     wait_random_exponential,
 )
-
-from app.domain import CVE, Reference, Severity, normalize_cve_id
 
 if TYPE_CHECKING:
     from app.config import Settings

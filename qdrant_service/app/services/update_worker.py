@@ -22,7 +22,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -93,4 +93,5 @@ class UpdateWorker:
             try:
                 await task.run()
             except asyncio.CancelledError:
+                failures +=1
                 raise
