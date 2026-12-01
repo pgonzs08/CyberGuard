@@ -10,10 +10,10 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.health import api_router
 from app.config import get_settings
+from app.runtime import Runtime
 
 # Si la configuración es inválida, el servicio falla aquí con un mensaje claro.
 settings = get_settings()
@@ -32,14 +32,17 @@ async def lifespan(app: FastAPI):
     # Las claves (SecretStr) se muestran enmascaradas.
     logger.info("Configuración cargada: %s", settings)
 
-    # Inicializar aquí, cuando estén implementados, el cliente Qdrant,
-    # el cliente HTTP de NVIDIA NIM y el servidor gRPC.
-    # No ejecutar la ingestión de forma bloqueante durante el arranque.
+    # El arranque no es bloqueante: espera a las dependencias en segundo plano,
+    # inicializa las colecciones y pone en marcha el UpdateWorker.
+    # Pendiente de integrar: el servidor gRPC (recibirá `runtime.handler.reader`).
+    runtime = Runtime(settings)
+    app.state.runtime = runtime
+    await runtime.start()
 
     yield
 
     logger.info("Deteniendo qdrant_service")
-    # Cerrar aquí los clientes y detener las tareas/servidores iniciados.
+    await runtime.stop()
 
 
 app = FastAPI(
