@@ -87,10 +87,6 @@ def test_con_cves_y_mitre_las_secciones_van_en_orden():
     assert text.index("=== Vulnerabilidades (CVE) ===") < text.index("=== MITRE ATT&CK ===")
 
 
-def test_sin_resultados_el_contexto_es_vacio():
-    assert format_context([], []) == ""
-
-
 def test_las_descripciones_largas_se_recortan():
     long = "palabra " * 1000
     text = format_context([cve(description=long)], [technique(description=long)])

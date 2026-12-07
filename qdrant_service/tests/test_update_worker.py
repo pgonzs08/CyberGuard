@@ -6,11 +6,11 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from app.runtime import Runtime
+from app.services.update_worker import UpdateWorker
 
 from app import runtime as runtime_mod
-from app.runtime import Runtime
 from app.services import update_worker as mod
-from app.services.update_worker import UpdateWorker
 
 TIMEOUT = 3.0
 

@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 from app.domain import CollectionState
-from app.services import qdrant_handler as handler_mod
 from app.services.embedding_service import EmbeddingUnavailableError
 from app.services.mitre_sync import _OVERLAP, MitreSyncService
 from app.services.qdrant_handler import QdrantHandler
@@ -17,6 +16,8 @@ from app.services.taxii_client import TAXIICollection, TAXIIError
 from fake_qdrant import FakeQdrant
 from tenacity import wait_none
 from test_stix_attack import coa, rel, tactic, technique
+
+from app.services import qdrant_handler as handler_mod
 
 REAL_URL = os.getenv("QDRANT_TEST_URL")
 DIM, MODEL = 3, "nvidia/test-model"

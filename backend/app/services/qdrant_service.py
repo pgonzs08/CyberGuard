@@ -33,7 +33,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import timezone
+from datetime import UTC
 from functools import lru_cache
 from typing import Any
 
@@ -122,7 +122,7 @@ def _enum_name(enum_wrapper: Any, value: int, prefix: str) -> str:
 def _timestamp(msg: Any, field: str) -> str | None:
     if not msg.HasField(field):
         return None
-    return getattr(msg, field).ToDatetime().replace(tzinfo=timezone.utc).isoformat()
+    return getattr(msg, field).ToDatetime().replace(tzinfo=UTC).isoformat()
 
 
 class QdrantService:

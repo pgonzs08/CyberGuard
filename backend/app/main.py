@@ -13,9 +13,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.api_router import router as api_router
 from app.core import settings
-from app.services.qdrant_service import close_qdrant_service, get_qdrant_service
 from app.services.chat import get_chat
 from app.services.mongo_service import get_mongo_service
+from app.services.qdrant_service import close_qdrant_service, get_qdrant_service
 
 MONGO_URI = settings.MONGO_URI
 DEBUG = settings.DEBUG
