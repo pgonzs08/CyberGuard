@@ -97,7 +97,7 @@ jobs:
         env:
           NVIDIA_API_KEY: test-key
           NVIDIA_EMBEDDING_MODEL: test-model
-        run: pytest tests/
+        run: pytest app/tests/
 
       - name: Configurar Node.js 22
         uses: actions/setup-node@v4
@@ -134,7 +134,7 @@ jobs:
         run: docker compose up -d --wait
 
       - name: Ejecutar pruebas de integración del Backend
-        run: docker compose exec -T backend pytest tests/integration/
+        run: docker compose exec -T backend pytest app/tests
 
       - name: Apagar entorno de integración y limpiar volúmenes
         if: always()
