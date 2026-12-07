@@ -10,8 +10,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --requirement requirements.txt
 
 # ------------------------------------------
 # Stubs gRPC (generación de código a partir del .proto)
@@ -22,11 +21,6 @@ RUN pip install --no-cache-dir --upgrade pip \
 # etapa; la etapa final copia el entorno virtual de la etapa builder, que no lo
 # contiene. Esta etapa solo se reconstruye si cambia el .proto o el script.
 FROM builder AS stubs
-
-# Se fijan las versiones ya instaladas para que grpcio-tools no las modifique.
-RUN pip freeze | grep -E '^(grpcio|protobuf)==' > /tmp/constraints.txt \
-    || { echo "ERROR: añade grpcio y protobuf a requirements.txt (necesarios para generar los stubs gRPC)" >&2; exit 1; } \
-    && pip install --no-cache-dir --constraint /tmp/constraints.txt grpcio-tools
 
 COPY proto/ proto/
 COPY scripts/generate_stubs.sh scripts/generate_stubs.sh
