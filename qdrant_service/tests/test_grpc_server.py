@@ -11,14 +11,13 @@ from types import SimpleNamespace
 
 import grpc
 import pytest
+from app.services import qdrant_service as mod
 from app.services.qdrant_service import (
     QdrantService,
     QdrantServiceError,
     QdrantServiceInvalidRequest,
     QdrantServiceUnavailable,
 )
-
-from app.services import qdrant_service as mod
 
 
 # ----------------------------------------------------------------------
