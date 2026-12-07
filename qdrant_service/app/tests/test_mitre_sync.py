@@ -14,7 +14,6 @@ from app.services.embedding_service import EmbeddingUnavailableError
 from app.services.mitre_sync import _OVERLAP, MitreSyncService
 from app.services.qdrant_handler import QdrantHandler
 from app.services.taxii_client import TAXIICollection, TAXIIError
-from fake_qdrant import FakeQdrant
 from tenacity import wait_none
 from test_stix_attack import coa, rel, tactic, technique
 
@@ -103,12 +102,10 @@ async def setup(objects=None, collections=(ENT,), taxii=None, embeddings=None):
         mitre_collection_names=[c.title for c in collections],
         nvidia_embedding_model=MODEL,
     )
-    if REAL_URL:
-        from qdrant_client import AsyncQdrantClient
+    from qdrant_client import AsyncQdrantClient
 
-        client = AsyncQdrantClient(url=REAL_URL)
-    else:
-        client = FakeQdrant()
+    client = AsyncQdrantClient(url=REAL_URL)
+
     handler = QdrantHandler(settings, client=client)
     await handler.initialize(DIM, MODEL)
     taxii = taxii or FakeTAXII(objects or stix_set(), collections)
