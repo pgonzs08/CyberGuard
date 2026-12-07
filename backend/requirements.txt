@@ -15,9 +15,9 @@ langchain>=0.1.13
 langchain-community>=0.0.29
 langchain-core>=0.1.33
 # langchain-openai>=0.1.0 # Aún no se usa
-langchain_nvidia_ai_endpoints
+langchain_nvidia_ai_endpoints>=1.5.0
 # cohere>=5.1.0 # Aún no se usa
-langgraph  # Grafo multiagente (app/services/mas/graph.py)
+langgraph>=1.2.25 # Grafo multiagente (app/services/mas/graph.py)
 
 # --- Comunicación con qdrant_service (gRPC, solo lectura) ---
 # Los stubs se generan durante el build con grpcio-tools (ver Dockerfile): no es una
