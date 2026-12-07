@@ -21,11 +21,6 @@ RUN pip install --no-cache-dir --upgrade pip \
 # ==========================================
 FROM builder AS stubs
 
-# Fija las versiones exactas de grpcio y protobuf para evitar incompatibilidades
-RUN pip freeze | grep -E '^(grpcio|protobuf)==' > /tmp/constraints.txt \
-    || { echo "ERROR: añade grpcio y protobuf a requirements.txt (necesarios para generar los stubs gRPC)" >&2; exit 1; } \
-    && pip install --no-cache-dir --constraint /tmp/constraints.txt grpcio-tools
-
 COPY proto/ proto/
 COPY scripts/generate_stubs.sh scripts/generate_stubs.sh
 
