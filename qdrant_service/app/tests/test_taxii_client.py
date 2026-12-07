@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from tenacity import wait_none
+
 from app.services import taxii_client as mod
 from app.services.taxii_client import (
     TAXIIClient,
@@ -14,7 +16,6 @@ from app.services.taxii_client import (
     TAXIIUnavailableError,
     format_timestamp,
 )
-from tenacity import wait_none
 
 ROOT = "https://taxii.test/api/v21"
 ENT_ID = "1f5f1533-f617-4ca8-9ab4-6a02367fa019"
