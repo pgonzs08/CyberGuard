@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from app.services.cve_sync import CVESyncService
 from app.services.embedding_service import EmbeddingService
+from app.services.grpc_server import GRPCServer
 from app.services.mitre_sync import MitreSyncService
 from app.services.nvd_client import NVDClient
 from app.services.qdrant_handler import QdrantHandler
@@ -39,6 +40,7 @@ class Runtime:
         handler: QdrantHandler | None = None,
         nvd: NVDClient | None = None,
         taxii: TAXIIClient | None = None,
+        grpc_server: GRPCServer | None = None,
     ) -> None:
         self._settings = settings
         self.embeddings = embeddings or EmbeddingService(settings)
@@ -49,10 +51,15 @@ class Runtime:
         self.mitre_sync = MitreSyncService(settings, self.taxii, self.embeddings, self.handler)
         # Una tarea independiente por fuente: el fallo de una no afecta a la otra.
         self.worker = UpdateWorker(settings, [self.cve_sync, self.mitre_sync])
+        # El servidor recibe solo la capa de LECTURA: el backend no puede escribir.
+        self.grpc = grpc_server or GRPCServer(settings, self.handler.reader, self.embeddings)
         self.ready = False
         self._bootstrap_task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
+        # Primero el servidor gRPC, que no depende de nada: así, mientras Qdrant y NIM
+        # se inicializan, el backend recibe UNAVAILABLE/DEGRADED y no "conexión rechazada".
+        await self.grpc.start()
         self._bootstrap_task = asyncio.create_task(self._bootstrap(), name="bootstrap")
 
     async def _bootstrap(self) -> None:
@@ -77,6 +84,7 @@ class Runtime:
                 delay = min(delay * 2, _BOOTSTRAP_DELAY_MAX)
 
     async def stop(self) -> None:
+        await self.grpc.stop()
         if self._bootstrap_task:
             self._bootstrap_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

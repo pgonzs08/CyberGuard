@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+
 from app import runtime as runtime_mod
 from app.runtime import Runtime
 from app.services import update_worker as mod
@@ -177,6 +178,17 @@ class FakeHandler:
         self.closed = True
 
 
+class FakeGrpc:
+    def __init__(self):
+        self.events = []
+
+    async def start(self):
+        self.events.append("start")
+
+    async def stop(self):
+        self.events.append("stop")
+
+
 class FakeNVD:
     closed = False
 
@@ -187,7 +199,8 @@ class FakeNVD:
 def make_runtime(embeddings):
     handler, nvd, taxii = FakeHandler(), FakeNVD(), FakeNVD()
     runtime = Runtime(
-        make_settings(enabled=False), embeddings=embeddings, handler=handler, nvd=nvd, taxii=taxii
+        make_settings(enabled=False), embeddings=embeddings, handler=handler, nvd=nvd,
+        taxii=taxii, grpc_server=FakeGrpc(),
     )
     return runtime, handler, nvd, taxii
 
@@ -212,6 +225,21 @@ def test_el_worker_ejecuta_las_dos_fuentes_en_tareas_independientes():
     async def scenario():
         runtime, _, _, _ = make_runtime(FakeEmbeddings())
         assert [t.name for t in runtime.worker._tasks] == ["cves", "mitre"]
+
+    run(scenario())
+
+
+def test_el_servidor_grpc_arranca_antes_que_la_inicializacion_y_se_detiene_primero():
+    async def scenario():
+        runtime, handler, _, _ = make_runtime(FakeEmbeddings(fail_times=1))
+
+        await runtime.start()
+        # Ya escucha aunque las dependencias aún no estén listas.
+        assert runtime.grpc.events == ["start"] and not runtime.ready
+
+        await asyncio.wait_for(runtime._bootstrap_task, TIMEOUT)
+        await runtime.stop()
+        assert runtime.grpc.events == ["start", "stop"] and handler.closed
 
     run(scenario())
 

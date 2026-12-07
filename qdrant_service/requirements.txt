@@ -9,12 +9,12 @@ pydantic-settings>=2.2,<3.0
 # Cliente de Qdrant
 qdrant-client>=1.20,<2.0
 
-# Cliente HTTP asíncrono para NVIDIA NIM
+# Cliente HTTP asíncrono (NVIDIA NIM, NVD y servidor TAXII de MITRE)
 httpx>=0.27,<1.0
 
-# Servidor y generación de stubs gRPC / Protocol Buffers
+# Servidor gRPC y Protocol Buffers. Los stubs se generan durante el build con
+# grpcio-tools (ver Dockerfile): no es una dependencia de ejecución.
 grpcio>=1.62,<2.0
-grpcio-tools>=1.62,<2.0
 protobuf>=4.25,<6.0
 
 # Reintentos ante fallos transitorios de red/servicios externos

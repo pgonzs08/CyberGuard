@@ -79,7 +79,7 @@ service QdrantService {
 }
 
 // -----------------------------------------------------------------------------
-// Modelo: vulnerabilidades
+// Modelo: vulnerabilidades (fuente: NVD)
 // -----------------------------------------------------------------------------
 
 // Severidad cualitativa según el esquema CVSS. El backend se encarga de su
@@ -182,6 +182,9 @@ message SearchCVEsRequest {
   // Consulta en lenguaje natural. No puede estar vacía.
   string query = 1;
 
+  // Número máximo de resultados. Si es 0, el servidor aplica un valor por
+  // defecto; si supera el máximo permitido, se limita a dicho máximo. Ambos
+  // valores son configurables en el servidor.
   uint32 limit = 2;
 }
 
@@ -210,7 +213,7 @@ message SearchMITRERequest {
 
 // Resultado de una búsqueda MITRE: una táctica o una técnica.
 message MitreSearchResult {
-
+  // Puntuación de similitud devuelta por Qdrant.
   float score = 1;
 
   oneof item {
@@ -227,7 +230,8 @@ message SearchMITREResponse {
 // GetCVE / ListCVEs
 // -----------------------------------------------------------------------------
 message GetCVERequest {
-
+  // Identificador CVE, p. ej. "CVE-2021-44228". El servidor lo normaliza a
+  // mayúsculas.
   string cve_id = 1;
 }
 
@@ -236,15 +240,19 @@ message GetCVEResponse {
 }
 
 message ListCVEsRequest {
-
+  // Número de elementos por página. Si es 0, el servidor aplica un valor por
+  // defecto; si supera el máximo permitido, se limita a dicho máximo.
   uint32 page_size = 1;
 
+  // Token opaco devuelto en `next_page_token` de la respuesta anterior. Vacío
+  // para solicitar la primera página. El cliente no debe interpretarlo.
   string page_token = 2;
 }
 
 message ListCVEsResponse {
   repeated CVESummary cves = 1;
 
+  // Token para solicitar la página siguiente. Vacío si no hay más páginas.
   string next_page_token = 2;
 }
 
@@ -252,6 +260,7 @@ message ListCVEsResponse {
 // GetTechnique / ListTactics
 // -----------------------------------------------------------------------------
 message GetTechniqueRequest {
+  // Identificador de técnica o subtécnica, p. ej. "T1190" o "T1059.001".
   string technique_id = 1;
 }
 
@@ -262,6 +271,7 @@ message GetTechniqueResponse {
 message ListTacticsRequest {}
 
 message ListTacticsResponse {
+  // El conjunto de tácticas es reducido, por lo que no se pagina.
   repeated Tactic tactics = 1;
 }
 
@@ -273,17 +283,25 @@ message HealthCheckRequest {}
 enum ServingStatus {
   SERVING_STATUS_UNSPECIFIED = 0;
 
+  // Qdrant y NVIDIA NIM disponibles: todas las operaciones funcionan.
   SERVING_STATUS_SERVING = 1;
 
+  // Qdrant responde, pero NVIDIA NIM no, o alguna colección no está lista (aún se
+  // está inicializando o requiere reconstrucción): las búsquedas no funcionan.
   SERVING_STATUS_DEGRADED = 2;
 
+  // Qdrant no disponible: el servicio no puede atender consultas.
   SERVING_STATUS_NOT_SERVING = 3;
 }
 
+// Estado de una colección, con la información de sincronización que exige la
+// monitorización descrita en README 7.6.
 message CollectionStatus {
   string name = 1;  // p. ej. "cyberguard_cves".
   uint64 documents_count = 2;
 
+  // Fecha de la última sincronización satisfactoria. Ausente si todavía no se
+  // ha completado ninguna.
   google.protobuf.Timestamp last_successful_sync_at = 3;
 }
 

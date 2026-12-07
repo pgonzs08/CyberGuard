@@ -4,7 +4,6 @@ from app.services.mas.graph import build_cyberguard_graph, build_simple_graph
 from app.services.mongo_service import MongoService
 from app.services.qdrant_service import QdrantService
 
-
 class ChatService:
     def __init__(self, qdrant_service: QdrantService, mongo_db: MongoService = None):
         self._qdrant_service = qdrant_service
@@ -49,3 +48,6 @@ class ChatService:
             "response": response_text,
             "route_taken": route_taken
         }
+
+def get_chat(qdrant_service, mongodb):
+    return ChatService(qdrant_service, mongodb)
