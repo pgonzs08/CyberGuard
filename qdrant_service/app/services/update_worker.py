@@ -1,6 +1,6 @@
 """UpdateWorker: ejecuta de forma autónoma las sincronizaciones (README 7.5).
 
-Cada fuente (CVEs y MITRE ATT&CK) corre en su PROPIA tarea,
+Cada fuente (CVEs ahora, MITRE ATT&CK cuando exista) corre en su PROPIA tarea,
 de modo que el fallo de una no afecta a la otra. Es el único disparador de la
 ingestión: nada de lo que recibe el backend puede iniciarla.
 
@@ -22,7 +22,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -45,14 +45,11 @@ class SyncTask(Protocol):
 
 
 class UpdateWorker:
-    def __init__(
-        self, settings: Settings, tasks: Sequence[SyncTask], *, attack_task: SyncTask | None = None
-    ) -> None:
+    def __init__(self, settings: Settings, tasks: Sequence[SyncTask]) -> None:
         self._enabled = settings.sync_enabled
         self._interval = settings.sync_interval_seconds
         self._retry_base = settings.sync_retry_minutes * 60
-        # ATT&CK se añade como tarea independiente: un fallo no detiene CVEs.
-        self._tasks = [*tasks, *([attack_task] if attack_task is not None else [])]
+        self._tasks = list(tasks)
         self._stop = asyncio.Event()
         self._running: list[asyncio.Task[None]] = []
 
@@ -93,5 +90,33 @@ class UpdateWorker:
             try:
                 await task.run()
             except asyncio.CancelledError:
-                failures +=1
                 raise
+            except Exception as exc:  # noqa: BLE001 - la tarea debe sobrevivir a cualquier fallo
+                failures += 1
+                delay = min(self._retry_base * 2 ** (failures - 1), self._interval)
+                logger.error(
+                    "Sincronización '%s' fallida (%s: %s). Reintento en %.0f s",
+                    task.name, type(exc).__name__, exc, delay,
+                )
+            else:
+                failures = 0
+                delay = self._interval
+
+    async def _initial_delay(self, task: SyncTask) -> float:
+        try:
+            last = await task.last_success_at()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("No se pudo leer la última sincronización de '%s': %s", task.name, exc)
+            last = None
+        if last is None:
+            return _STARTUP_DELAY_SECONDS
+        elapsed = (datetime.now(UTC) - last).total_seconds()
+        return max(_STARTUP_DELAY_SECONDS, self._interval - elapsed)
+
+    async def _wait(self, seconds: float) -> bool:
+        """Espera; devuelve True si se pidió detener el worker."""
+        try:
+            await asyncio.wait_for(self._stop.wait(), timeout=seconds)
+        except TimeoutError:
+            return False
+        return True

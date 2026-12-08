@@ -32,9 +32,9 @@ async def lifespan(app: FastAPI):
     # Las claves (SecretStr) se muestran enmascaradas.
     logger.info("Configuración cargada: %s", settings)
 
-    # El arranque no es bloqueante: espera a las dependencias en segundo plano,
-    # inicializa las colecciones y pone en marcha el UpdateWorker.
-    # Pendiente de integrar: el servidor gRPC (recibirá `runtime.handler.reader`).
+    # El servidor gRPC arranca de inmediato. El resto no es bloqueante: se espera a
+    # las dependencias en segundo plano, se inicializan las colecciones y se pone en
+    # marcha el UpdateWorker.
     runtime = Runtime(settings)
     app.state.runtime = runtime
     await runtime.start()

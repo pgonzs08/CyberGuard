@@ -49,3 +49,6 @@ class ChatService:
             "response": response_text,
             "route_taken": route_taken
         }
+
+def get_chat(qdrant_service, mongodb):
+    return ChatService(qdrant_service, mongodb)

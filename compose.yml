@@ -25,6 +25,7 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
+
       qdrant_service:
         condition: service_healthy
 
@@ -34,17 +35,6 @@ services:
     dns:
       - 8.8.8.8
       - 1.1.1.1
-
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 15s
 
     command: >
       uvicorn app.main:app
@@ -70,9 +60,16 @@ services:
         - action: rebuild
           path: ./backend/Dockerfile
 
+        # Los stubs gRPC se generan en el build: un cambio del contrato exige reconstruir
+        - action: rebuild
+          path: ./backend/proto
+
+        - action: rebuild
+          path: ./backend/scripts/generate_stubs.sh
+
 
   # ------------------------------------------
-  # Frontend UI (React 19 + Vite 8 + Caddy)
+  # Frontend UI (React + Vite)
   # ------------------------------------------
   frontend:
     build:
@@ -83,9 +80,34 @@ services:
 
     ports:
       - "80:80"
+      - "5173:5173"
 
     networks:
       - cyberguard_net
+
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      VITE_API_URL: http://localhost:8000
+
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend
+          target: /app
+          ignore:
+            - node_modules/
+            - dist/
+            - .git/
+            - .vite/
+
+        - action: rebuild
+          path: ./frontend/package.json
+
+        - action: rebuild
+          path: ./frontend/package-lock.json
+
+        - action: rebuild
+          path: ./frontend/Dockerfile.dev
 
 
   # ------------------------------------------
@@ -108,6 +130,7 @@ services:
         - mongosh
         - --eval
         - db.adminCommand('ping')
+
       interval: 5s
       timeout: 5s
       retries: 5
@@ -120,7 +143,7 @@ services:
   # Qdrant Vector Database
   # ------------------------------------------
   qdrant:
-    image: qdrant/qdrant:v1.20
+    image: qdrant/qdrant:v1.20.0
 
     container_name: cyberguard_qdrant
 
@@ -181,6 +204,10 @@ services:
       # Años de CVEs que se cargan en la primera sincronización ("all" = todo el histórico)
       NVD_BACKFILL_YEARS: ${NVD_BACKFILL_YEARS:-2}
 
+      # Colecciones de MITRE ATT&CK a sincronizar por TAXII 2.1, separadas por comas
+      # ("Enterprise ATT&CK", "Mobile ATT&CK", "ICS ATT&CK")
+      MITRE_COLLECTIONS: ${MITRE_COLLECTIONS:-Enterprise ATT&CK}
+
       # Configuración de la API
       SERVICE_HOST: 0.0.0.0
       SERVICE_PORT: "8080"
@@ -211,6 +238,7 @@ services:
         - python
         - -c
         - "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=3)"
+
       interval: 10s
       timeout: 5s
       retries: 10
@@ -230,6 +258,13 @@ services:
 
         - action: rebuild
           path: ./qdrant_service/Dockerfile
+
+        # Los stubs gRPC se generan en el build: un cambio del contrato exige reconstruir
+        - action: rebuild
+          path: ./qdrant_service/proto
+
+        - action: rebuild
+          path: ./qdrant_service/scripts/generate_stubs.sh
 
 
 # ------------------------------------------

@@ -8,6 +8,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 
 from app.services.mas.node import AgentNode
+from app.services.mas.retrieval import build_cve_prompt, retrieve_context
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("cyberguard.graph")
@@ -91,7 +92,7 @@ async def context_resolver_node(state: CyberGuardState):
 async def router_node(state: CyberGuardState):
     
     query = state["resolved_query"]
-    prompt = f"Clasifica la siguiente consulta en exactamente una de estas dos categorías: 'cve' (si pregunta por vulnerabilidades técnicas, parches, cves específicos) o 'general' (si es charla o buenas prácticas).\nConsulta: {query}\nResponde solo 'cve' o 'general':"
+    prompt = f"Clasifica la siguiente consulta en exactamente una de estas dos categorías: 'cve' (si pregunta por vulnerabilidades técnicas, parches, CVEs específicos, o por tácticas, técnicas y mitigaciones de MITRE ATT&CK) o 'general' (si es charla o buenas prácticas).\nConsulta: {query}\nResponde solo 'cve' o 'general':"
     response = await router_agent([HumanMessage(content=prompt)])
     logger.info(f"CONTENT: {response.content!r}")
     logger.info(f"METADATA: {response.response_metadata}")
@@ -100,16 +101,16 @@ async def router_node(state: CyberGuardState):
     return {"route": route}
 
 
-# Nodo 3: CVE Retrieval Agent (+ Qdrant)
+# Nodo 3: CVE Retrieval Agent (+ base de conocimiento vía gRPC)
 @log_node_errors("cve_agent")
 async def cve_retrieval_node(state: CyberGuardState, qdrant_service):
-    logger.info("Consultando en QDrant")
+    logger.info("Consultando la base de conocimiento (CVEs y MITRE ATT&CK)")
     query = state["resolved_query"]
-    # Búsqueda semántica en Qdrant
-    search_results = qdrant_service.search(query=query, limit=3)
-    context = "\n".join([doc.page_content for doc in search_results])
+    # Búsqueda semántica en qdrant_service (gRPC). No lanza excepciones: si el
+    # microservicio falla, el contexto queda vacío y el prompt lo indica.
+    context = await retrieve_context(qdrant_service, query)
 
-    prompt = f"Analiza la siguiente información técnica recuperada de la base de datos sobre vulnerabilidades:\n{context}\n\nPregunta del usuario: {query}"
+    prompt = build_cve_prompt(query, context)
     response = await cve_retrieval_agent([HumanMessage(content=prompt)])
     return {"retrieved_context": context, "draft_response": response.content}
 
@@ -306,7 +307,12 @@ def build_cyberguard_graph(qdrant_service):
     # Añadir Nodos
     workflow.add_node("context_resolver", context_resolver_node)
     workflow.add_node("router", router_node)
-    workflow.add_node("cve_agent", cve_retrieval_node)
+    # El nodo necesita el servicio de Qdrant, que LangGraph no puede inyectar por sí
+    # solo (solo le pasa el estado): se enlaza mediante un cierre.
+    async def cve_agent_node(state: CyberGuardState):
+        return await cve_retrieval_node(state, qdrant_service)
+
+    workflow.add_node("cve_agent", cve_agent_node)
     workflow.add_node("general_agent", general_agent_node)
     workflow.add_node("synthesizer", synthesizer_node)
     workflow.add_node("guardrails", guardrails_node)
