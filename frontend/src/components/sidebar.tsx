@@ -1,60 +1,25 @@
 import { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import {
-  PanelLeftClose,
-  Plus,
-  Search,
-  Sparkles
-} from 'lucide-react';
+import { PanelLeftClose, Plus, Search } from 'lucide-react';
 import type { ConversationSummary } from '../model/datamodel';
 
 interface SidebarProps {
   isOpen: boolean;
-  onToggle: () => void;
   conversations: ConversationSummary[];
   activeId: string;
+  isLoadingList?: boolean;
+  onClose: () => void;
+  onNewChat: () => void;
   onSelectConversation: (id: string) => void;
-  onNewConversation: () => void;
 }
 
-interface SidebarConvSummaryProps {
-  conversation: ConversationSummary;
-  isActive: boolean;
-  onSelect: (id: string) => void;
-}
-
-function SidebarConvSummary({ conversation, isActive, onSelect }: SidebarConvSummaryProps) {
-  const { id, name, creation_date, last_msg } = conversation;
-
-  return (
-    <button
-      onClick={() => onSelect(id)}
-      className={`w-full text-left p-3 rounded-xl transition-all flex flex-col gap-1 relative group ${
-        isActive
-          ? 'bg-[var(--color-primary-500)]/10 border border-[var(--color-primary-500)]/30 text-[var(--color-text-main)]'
-          : 'hover:bg-[var(--color-border-subtle)]/40 text-[var(--color-text-muted)] hover:text-[var(--color-text-main)] border border-transparent'
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className={`text-sm font-medium truncate ${isActive ? 'text-[var(--color-primary-500)]' : 'text-[var(--color-text-main)]'}`}>
-          {name}
-        </span>
-        <span className="text-[10px] text-[var(--color-text-muted)] shrink-0">{creation_date}</span>
-      </div>
-      <p className="text-xs text-[var(--color-text-muted)] truncate pr-4">
-        {last_msg? last_msg.content:'Sin mensajes'}
-      </p>
-    </button>
-  );
-}
-
-export default function Sidebar({
+export function Sidebar({
   isOpen,
-  onToggle,
   conversations,
   activeId,
+  isLoadingList = false,
+  onClose,
+  onNewChat,
   onSelectConversation,
-  onNewConversation
 }: SidebarProps) {
   const [search, setSearch] = useState('');
 
@@ -64,72 +29,111 @@ export default function Sidebar({
     return conversations.filter((c) => c.name.toLowerCase().includes(query));
   }, [conversations, search]);
 
+  if (!isOpen) return null;
+
   return (
-    <motion.aside
-      initial={false}
-      animate={{ width: isOpen ? '320px' : '0px', opacity: isOpen ? 1 : 0 }}
-      transition={{ type: 'spring', stiffness: 350, damping: 30 }}
-      className="relative flex flex-col border-r border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] backdrop-blur-xl overflow-hidden z-40 shrink-0 text-[var(--color-text-main)] shadow-2xl"
+    <aside
+      aria-label="Historial de conversaciones"
+      className="w-72 shrink-0 bg-light-surface-container-low dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between transition-all duration-drawer-toggle ease-drawer-toggle"
     >
-      {/* Cabecera del Sidebar */}
-      <div className="flex items-center justify-between p-4 border-b border-[var(--color-border-subtle)] min-w-[320px]">
-        <div className="flex items-center gap-2">
-          <div className="h-8 w-8 rounded-xl bg-gradient-to-tr from-[var(--color-primary-500)] to-[var(--color-primary-900)] flex items-center justify-center shadow-lg shadow-[var(--color-primary-500)]/20">
-            <Sparkles className="h-4 w-4 text-white" />
-          </div>
-          <span className="font-semibold tracking-tight text-[var(--color-text-main)]">Espacio Creativo</span>
+      <div className="p-gutter-md flex flex-col gap-gutter-md overflow-y-auto flex-1 min-h-0">
+        <div className="flex items-center justify-between gap-gutter-sm">
+          <span className="font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            CONVERSACIONES
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Contraer panel de conversaciones"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
         </div>
-        <button
-          onClick={onToggle}
-          className="p-2 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-main)] hover:bg-[var(--color-border-subtle)]/40 transition-colors"
-          title="Cerrar barra lateral"
-        >
-          <PanelLeftClose className="h-5 w-5" />
-        </button>
-      </div>
 
-      {/* Botón Nueva Conversación */}
-      <div className="p-4 min-w-[320px]">
         <button
-          onClick={onNewConversation}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--color-primary-500)] hover:bg-[var(--color-primary-600)] text-white font-medium text-sm transition-all shadow-lg shadow-[var(--color-primary-500)]/20 active:scale-[0.98]"
+          type="button"
+          onClick={onNewChat}
+          className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-body text-label-lg hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors duration-state-change cursor-pointer"
         >
-          <Plus className="h-4 w-4" />
-          <span>Nuevo Chat</span>
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          <span>Nueva conversación</span>
         </button>
-      </div>
 
-      {/* Buscador interno */}
-      <div className="px-4 pb-2 min-w-[320px]">
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--color-text-muted)]" />
+        {/* Buscador de conversaciones */}
+        <div className="relative flex items-center">
+          <Search
+            className="w-3.5 h-3.5 absolute left-gutter-sm text-light-on-surface-variant dark:text-dark-on-surface-variant pointer-events-none"
+            aria-hidden="true"
+          />
           <input
-            type="text"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar conversaciones..."
-            className="w-full bg-[var(--color-surface-bg)] border border-[var(--color-border-subtle)] rounded-xl pl-9 pr-4 py-2 text-sm text-[var(--color-text-main)] placeholder-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-primary-500)] transition-colors"
+            aria-label="Buscar conversaciones"
+            className="w-full pl-8 pr-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant font-mono text-label-sm placeholder:text-light-outline dark:placeholder:text-dark-outline focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
           />
         </div>
-      </div>
 
-      {/* Lista de Conversaciones */}
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1 min-w-[320px] custom-scrollbar">
-        {filteredConversations.map((conv) => (
-          <SidebarConvSummary
-            key={conv.id}
-            conversation={conv}
-            isActive={conv.id === activeId}
-            onSelect={onSelectConversation}
-          />
-        ))}
-
-        {filteredConversations.length === 0 && (
-          <p className="text-xs text-center text-[var(--color-text-muted)] py-6">
-            {search ? 'Sin resultados' : 'Aún no hay conversaciones'}
+        {isLoadingList && conversations.length === 0 ? (
+          <p className="font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant py-gutter-md text-center">
+            Cargando conversaciones...
           </p>
+        ) : filteredConversations.length === 0 ? (
+          <p className="font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant py-gutter-md text-center">
+            {search.trim() ? 'Sin resultados' : 'Aún no hay conversaciones'}
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-gutter-xs" aria-label="Lista de conversaciones">
+            {filteredConversations.map((conv) => {
+              const isActive = conv.id === activeId;
+              return (
+                <li key={conv.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectConversation(conv.id)}
+                    className={`w-full text-left flex flex-col gap-0.5 px-gutter-sm py-gutter-sm rounded-sm border transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-light-surface-container-high dark:bg-dark-surface-container-high border-light-primary/60 dark:border-dark-primary/60 text-light-on-surface dark:text-dark-on-surface'
+                        : 'bg-transparent border-transparent hover:bg-light-surface-container dark:hover:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-gutter-sm">
+                      <span className="font-body text-body-md font-semibold truncate">
+                        {conv.name || 'Sin título'}
+                      </span>
+                      <span className="font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
+                        {conv.creation_date}
+                      </span>
+                    </div>
+                    <span className="font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                      {conv.last_msg ? conv.last_msg.content : 'Sin mensajes'}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
-    </motion.aside>
+
+      <div className="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs">
+        <span className="font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          AGENTES ACTIVOS
+        </span>
+        <div className="flex flex-wrap gap-gutter-xs">
+          <span className="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-label-sm text-light-primary dark:text-dark-primary">
+            Recon
+          </span>
+          <span className="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-label-sm text-light-tertiary dark:text-dark-tertiary">
+            Exploit
+          </span>
+          <span className="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-label-sm text-light-on-surface dark:text-dark-on-surface">
+            MITRE
+          </span>
+        </div>
+      </div>
+    </aside>
   );
 }
