@@ -1,0 +1,68 @@
+# Configuración de PRODUCCIÓN (GCP). Se aplica sobre compose.yml:
+#
+#   docker compose -f compose.yml -f compose.prod.yml up -d --build
+#
+# Respecto al entorno de desarrollo:
+#   - Solo se publican los puertos 80 y 443, a través del proxy. MongoDB, Qdrant, el
+#     backend y qdrant_service quedan accesibles solo dentro de la red de Docker.
+#   - Sin recarga automática (--reload) ni servidor de desarrollo del frontend.
+#   - Los datos viven en el disco persistente de la VM (/mnt/data).
+#   - Todos los servicios se reinician solos.
+#
+# Requiere Docker Compose >= 2.24.4 (usa las etiquetas !reset y !override).
+
+services:
+  proxy:
+    image: caddy:2
+    container_name: cyberguard_proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - cyberguard_net
+
+  backend:
+    restart: unless-stopped
+    ports: !reset []
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  frontend:
+    build:
+      dockerfile: Dockerfile
+      args:
+        # La URL pública con la que el navegador llama a la API (mismo origen: el proxy
+        # reenvía /api al backend, así que no hay problemas de CORS).
+        VITE_API_URL: ${PUBLIC_URL}
+    restart: unless-stopped
+    ports: !reset []
+    command: !reset null
+
+  mongo:
+    restart: unless-stopped
+    ports: !reset []
+    volumes: !override
+      - /mnt/data/mongo:/data/db
+
+  qdrant:
+    restart: unless-stopped
+    volumes: !override
+      - /mnt/data/qdrant:/qdrant/storage
+
+  qdrant_service:
+    restart: unless-stopped
+    ports: !reset []
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080
+
+volumes:
+  caddy_data:
+  caddy_config:
