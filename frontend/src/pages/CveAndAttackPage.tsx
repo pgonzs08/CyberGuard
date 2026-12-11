@@ -1,5 +1,5 @@
 import { Search, MessagesSquare, Loader2, Sparkles, AlertCircle } from 'lucide-react';
-import type { PageRoute } from '../assets/knowledgeData';
+import { PageRoute } from '../assets/knowledgeData';
 import { AppHeader } from '../components/AppHeader';
 import { useCveAndAttackHook } from '../hooks/cveAndAttackHook';
 

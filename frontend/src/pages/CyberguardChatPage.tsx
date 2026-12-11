@@ -10,7 +10,7 @@ import {
   Plus,
   RefreshCw,
 } from 'lucide-react';
-import type { PageRoute } from '../assets/knowledgeData';
+import { PageRoute } from '../assets/knowledgeData';
 import type { Conversation, ConversationSummary } from '../model/datamodel';
 import { AppHeader } from '../components/AppHeader';
 import { Sidebar } from '../components/Sidebar';

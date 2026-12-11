@@ -1,6 +1,6 @@
 import React from 'react';
 import { ShieldAlert, MessagesSquare, Radar, FileText, Sun, Moon } from 'lucide-react';
-import type { PageRoute } from '../assets/knowledgeData';
+import { PageRoute } from '../assets/knowledgeData';
 
 interface AppHeaderProps {
   activeRoute: Exclude<PageRoute, 'hero'>;

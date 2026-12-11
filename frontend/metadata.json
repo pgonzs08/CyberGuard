@@ -1,0 +1,6 @@
+{
+  "name": "CyberGuard",
+  "description": "Plataforma de auditoría ofensiva y centro de operaciones Red Team con inteligencia multiagente, explorador CVE y MITRE ATT&CK, y generador de informes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

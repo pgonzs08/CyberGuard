@@ -1,6 +1,6 @@
 import { ShieldAlert, Crosshair, MessagesSquare, Radar, FileText, ArrowUpRight, Sun, Moon } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { PageRoute } from '../assets/knowledgeData';
+import { PageRoute } from '../assets/knowledgeData';
 import { TopologyCanvas } from '../components/TopologyCanvas';
 import { useHeroHook } from '../hooks/heroHook';
 

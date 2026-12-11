@@ -1,5 +1,5 @@
 import { Copy, Check, Sparkles, Loader2, AlertCircle } from 'lucide-react';
-import type { Conversation, PageRoute, ReportStyle } from '../assets/knowledgeData';
+import { Conversation, PageRoute, ReportStyle } from '../assets/knowledgeData';
 import { AppHeader } from '../components/AppHeader';
 import { useReportGeneratorHook } from '../hooks/reportGeneratorHook';
 

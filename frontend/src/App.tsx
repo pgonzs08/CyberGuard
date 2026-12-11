@@ -5,11 +5,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  INITIAL_CONVERSATIONS
-} from './assets/knowledgeData';
-import type {
+  Conversation,
+  INITIAL_CONVERSATIONS,
   PageRoute,
-  Conversation
 } from './assets/knowledgeData';
 import type {
   Conversation as BackendConversation,

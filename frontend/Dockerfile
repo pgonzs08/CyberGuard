@@ -12,6 +12,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
+# Ruta base de la API embebida en el bundle. Por defecto '/api' (mismo origen):
+# el proxy de producción (deploy/Caddyfile) reenvía /api/* al backend.
+ARG VITE_API_BASE_URL=/api
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+
 # Copiar el código fuente y generar el bundle estático en /app/dist
 COPY . .
 RUN npm run build
