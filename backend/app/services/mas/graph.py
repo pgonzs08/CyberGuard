@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 
-from app.services.mas.node import AgentNode, CircuitBreakerOpenError
+from app.services.mas.node import AgentNode
 from app.services.mas.retrieval import build_cve_prompt, retrieve_context
 
 logging.basicConfig(level=logging.INFO)
