@@ -35,6 +35,8 @@ FROM builder AS stubs
 
 # Se fijan las versiones de grpcio y protobuf ya instaladas para que grpcio-tools
 # no las modifique. Ambos paquetes deben estar en requirements.txt.
+# pipefail: si falla cualquier comando de la tubería, falla el RUN (hadolint DL4006).
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN pip freeze | grep -E '^(grpcio|protobuf)==' > /tmp/constraints.txt \
     || { echo "ERROR: añade grpcio y protobuf a requirements.txt (necesarios para generar los stubs gRPC)" >&2; exit 1; } \
     && pip install --no-cache-dir --constraint /tmp/constraints.txt grpcio-tools
@@ -55,8 +57,9 @@ RUN sed -i 's/\r$//' scripts/generate_stubs.sh \
 # Imagen base minimalista sin herramientas de compilación ni caché de pip.
 FROM python:3.11-slim AS runner
 
-# Principio de mínimo privilegio: creación de grupo y usuario no root del sistema
-RUN groupadd -r appgroup && useradd -r -g appgroup -d /app -s /sbin/nologin appuser
+# Principio de mínimo privilegio: creación de grupo y usuario no root del sistema.
+# UID/GID numéricos fijos para que se resuelvan igual en el host (hadolint DL3066).
+RUN groupadd -r -g 10001 appgroup && useradd -r -u 10001 -g appgroup -d /app -s /sbin/nologin appuser
 
 WORKDIR /app
 
@@ -68,13 +71,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY --from=builder /opt/venv /opt/venv
 
 # Copiar el código de la aplicación asignando propiedad al usuario no root
-COPY --chown=appuser:appgroup . .
+COPY --chown=10001:10001 . .
 
 # Copiar los stubs gRPC generados. Se hace DESPUÉS del código de la aplicación para
 # que prevalezcan sobre cualquier copia local obsoleta de app/grpc_gen.
-COPY --from=stubs --chown=appuser:appgroup /app/app/grpc_gen /app/app/grpc_gen
+COPY --from=stubs --chown=10001:10001 /app/app/grpc_gen /app/app/grpc_gen
 
-USER appuser
+USER 10001:10001
 
 # Puerto HTTP de la API FastAPI
 EXPOSE 8000

@@ -30,8 +30,9 @@ RUN npm run build
 # Ajusta la etiqueta fijada a la versión exacta deseada de Caddy.
 FROM caddy:2.10.2-alpine AS runner
 
-# Crear grupo y usuario no root (principio de mínimo privilegio)
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+# Crear grupo y usuario no root (principio de mínimo privilegio) con UID/GID
+# numéricos fijos para que se resuelvan igual en el host (hadolint DL3066).
+RUN addgroup -S -g 10001 appgroup && adduser -S -u 10001 -G appgroup appuser
 
 WORKDIR /srv
 
@@ -51,7 +52,7 @@ RUN mkdir -p /etc/caddy /tmp/caddy-data /tmp/caddy-config && \
 ENV XDG_DATA_HOME=/tmp/caddy-data \
     XDG_CONFIG_HOME=/tmp/caddy-config
 
-USER appuser
+USER 10001:10001
 
 EXPOSE 80
 
