@@ -1,78 +1,163 @@
 @import "tailwindcss";
-
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* -------------------------------------------------------------------------- */
-  /* 🔴 COLORES PRIMARIOS Y SECUNDARIOS (Base por defecto / Modo Claro)          */
-  /* -------------------------------------------------------------------------- */
-  --color-primary-50:  #ffeef0;
-  --color-primary-100: #ffdce0;
-  --color-primary-500: #d73a49; /* Rojo principal GitHub */
-  --color-primary-600: #cb2431;
-  --color-primary-900: #86181d;
+  --color-accent: #FFF200;
+  --color-severity-critical: #FF5449;
+  --color-severity-high: #F99D1B;
+  --color-severity-medium: #F3E700;
+  --color-severity-low: #48BBBC;
 
-  --color-secondary-900: #24292e; 
-  --color-secondary-800: #2f363d;
-  --color-secondary-700: #444d56;
+  --color-light-primary: #666000;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #FFF200;
+  --color-light-on-primary-container: #353200;
+  --color-light-secondary: #5D5E60;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #DFDFE0;
+  --color-light-on-secondary-container: #2F3132;
+  --color-light-tertiary: #006A6A;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #91FFFF;
+  --color-light-on-tertiary-container: #003737;
+  --color-light-error: #BA1A1A;
+  --color-light-on-error: #FFFFFF;
+  --color-light-error-container: #FFDAD6;
+  --color-light-on-error-container: #93000A;
+  --color-light-background: #F9F9FA;
+  --color-light-on-background: #1A1C1D;
+  --color-light-surface: #F9F9FA;
+  --color-light-surface-dim: #DADADB;
+  --color-light-surface-bright: #F9F9FA;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #F3F3F4;
+  --color-light-surface-container: #EEEEEF;
+  --color-light-surface-container-high: #E8E8E9;
+  --color-light-surface-container-highest: #E2E2E3;
+  --color-light-on-surface: #1A1C1D;
+  --color-light-surface-variant: #E8E3C5;
+  --color-light-on-surface-variant: #4A4731;
+  --color-light-outline: #7B785F;
+  --color-light-outline-variant: #CCC7AA;
 
-  /* -------------------------------------------------------------------------- */
-  /* 💻 ESTRUCTURA TECNOLÓGICA (Modo Claro - Default)                           */
-  /* -------------------------------------------------------------------------- */
-  --color-surface-bg:    #fafbfc; /* --color-gray-000 */
-  --color-surface-card:  #f6f8fa; /* --color-gray-100 */
-  --color-border-subtle: #e1e4e8; /* --color-gray-200 */
-  --color-text-main:     #24292e; /* --color-gray-900 */
-  --color-text-muted:    #6a737d; /* --color-gray-500 */
+  --color-dark-primary: #FFF200;
+  --color-dark-on-primary: #1E1C00;
+  --color-dark-primary-container: #F3E700;
+  --color-dark-on-primary-container: #353200;
+  --color-dark-secondary: #C6C6C7;
+  --color-dark-on-secondary: #1A1C1D;
+  --color-dark-secondary-container: #454748;
+  --color-dark-on-secondary-container: #E2E2E3;
+  --color-dark-tertiary: #86F4F4;
+  --color-dark-on-tertiary: #003737;
+  --color-dark-tertiary-container: #004F50;
+  --color-dark-on-tertiary-container: #ADFFFF;
+  --color-dark-error: #FFB4AB;
+  --color-dark-on-error: #690005;
+  --color-dark-error-container: #93000A;
+  --color-dark-on-error-container: #FFDAD6;
+  --color-dark-background: #121415;
+  --color-dark-on-background: #E2E2E3;
+  --color-dark-surface: #121415;
+  --color-dark-surface-dim: #0C0E0F;
+  --color-dark-surface-bright: #38393A;
+  --color-dark-surface-container-lowest: #0C0E0F;
+  --color-dark-surface-container-low: #1A1C1D;
+  --color-dark-surface-container: #1E2021;
+  --color-dark-surface-container-high: #282A2B;
+  --color-dark-surface-container-highest: #333536;
+  --color-dark-on-surface: #E2E2E3;
+  --color-dark-surface-variant: #4A4731;
+  --color-dark-on-surface-variant: #CCC7AA;
+  --color-dark-outline: #959177;
+  --color-dark-outline-variant: #454748;
 
-  /* 🔵 Acentos funcionales (Modo Claro) */
-  --color-info:    #0366d6; 
-  --color-success: #28a745; 
-  --color-warning: #f9c513; 
-}
+  --radius-sm: 4px;
+  --radius-DEFAULT: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
 
-/* -------------------------------------------------------------------------- */
-/* 🌙 MODO OSCURO (Automático por sistema y manual por clase .dark)           */
-/* -------------------------------------------------------------------------- */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 48px;
+  --spacing-page-margin: 24px;
 
-/* Aplicación automática si el sistema operativo está en modo oscuro */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-primary-50:  #86181d;
-    --color-primary-500: #f97583;
-    --color-primary-600: #ea4a5a;
-    --color-primary-900: #ffeef0;
+  --font-display: "Slabo 27px", serif;
+  --font-headline: "Slabo 27px", serif;
+  --font-title: "Yanone Kaffeesatz", sans-serif;
+  --font-body: "Yanone Kaffeesatz", sans-serif;
+  --font-label: "Spline Sans Mono", monospace;
+  --font-mono: "Spline Sans Mono", monospace;
 
-    --color-secondary-base: #1b1f23;
+  --text-display-lg: 48px;
+  --text-display-lg--line-height: 54px;
+  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg--font-weight: 400;
 
-    --color-surface-bg:    #24292e;
-    --color-surface-card:  #2f363d;
-    --color-border-subtle: #444d56;
-    --color-text-main:     #fafbfc;
-    --color-text-muted:    #959da5;
+  --text-display-lg-mobile: 32px;
+  --text-display-lg-mobile--line-height: 38px;
+  --text-display-lg-mobile--letter-spacing: -0.25px;
+  --text-display-lg-mobile--font-weight: 400;
 
-    --color-info:    #79b8ff;
-    --color-success: #34d058;
-    --color-warning: #ffdf5d;
-  }
-}
+  --text-headline-lg: 34px;
+  --text-headline-lg--line-height: 40px;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--font-weight: 400;
 
-/* Aplicación manual cuando el contenedor o la etiqueta raíz tenga la clase .dark */
-.dark, :root:has(.dark) {
-  --color-primary-50:  #86181d;
-  --color-primary-500: #f97583;
-  --color-primary-600: #ea4a5a;
-  --color-primary-900: #ffeef0;
+  --text-headline-lg-mobile: 26px;
+  --text-headline-lg-mobile--line-height: 32px;
+  --text-headline-lg-mobile--letter-spacing: 0px;
+  --text-headline-lg-mobile--font-weight: 400;
 
-  --color-secondary-base: #1b1f23;
+  --text-headline-md: 24px;
+  --text-headline-md--line-height: 30px;
+  --text-headline-md--letter-spacing: 0px;
+  --text-headline-md--font-weight: 400;
 
-  --color-surface-bg:    #24292e;
-  --color-surface-card:  #2f363d;
-  --color-border-subtle: #444d56;
-  --color-text-main:     #fafbfc;
-  --color-text-muted:    #959da5;
+  --text-title-lg: 22px;
+  --text-title-lg--line-height: 28px;
+  --text-title-lg--letter-spacing: 0.25px;
+  --text-title-lg--font-weight: 600;
 
-  --color-info:    #79b8ff;
-  --color-success: #34d058;
-  --color-warning: #ffdf5d;
+  --text-title-md: 18px;
+  --text-title-md--line-height: 24px;
+  --text-title-md--letter-spacing: 0.25px;
+  --text-title-md--font-weight: 600;
+
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 26px;
+  --text-body-lg--letter-spacing: 0.2px;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 16px;
+  --text-body-md--line-height: 22px;
+  --text-body-md--letter-spacing: 0.2px;
+  --text-body-md--font-weight: 400;
+
+  --text-label-lg: 16px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0.4px;
+  --text-label-lg--font-weight: 600;
+
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.5px;
+  --text-label-sm--font-weight: 500;
+
+  --text-mono-md: 13px;
+  --text-mono-md--line-height: 20px;
+  --text-mono-md--letter-spacing: 0px;
+  --text-mono-md--font-weight: 400;
+
+  --transition-duration-state-change: 120ms;
+  --transition-duration-drawer-toggle: 220ms;
+  --transition-duration-surface-enter: 280ms;
+
+  --ease-state-change: cubic-bezier(0.2, 0, 0, 1);
+  --ease-drawer-toggle: cubic-bezier(0.2, 0, 0, 1);
+  --ease-surface-enter: cubic-bezier(0.16, 1, 0.3, 1);
 }

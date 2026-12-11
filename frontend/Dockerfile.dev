@@ -12,6 +12,7 @@ COPY . .
 RUN npm run build
 
 # Exponemos el puerto del servidor de desarrollo (ej. 5173 para Vite o 3000 para React standard)
+ENV PORT=5173
 EXPOSE 5173
 
 # Comando para correr el servidor de desarrollo escuchando en todas las interfaces de red (--host)

@@ -1,6 +1,6 @@
 import type { Conversation, ConversationSummary, Message } from '../model/datamodel';
 
-const API_BASE_URL = 'http://localhost:8000/api';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
 const CONVERSATIONS_URL = `${API_BASE_URL}/conversaciones`;
 
 // ---- DTOs: forma exacta de las respuestas del backend ----
@@ -12,7 +12,12 @@ interface MessageAnswerDTO {
 }
 
 interface ListConversationsDTO {
-  conversations: ConversationSummary[];
+  conversations: Array<{
+    id: string;
+    name: string;
+    creation_date: string;
+    last_msg: MessageAnswerDTO | null;
+  }>;
 }
 
 interface CreateConversationDTO {
@@ -47,15 +52,19 @@ async function request<T>(url: string, errorMsg: string, options: RequestInit = 
 
 // Mongo suele devolver datetimes sin zona horaria; se asume UTC para que JS no los interprete como hora local.
 function formatTime(timetag: string): string {
+  if (!timetag) return '';
   const hasTimezone = /(Z|[+-]\d{2}:?\d{2})$/.test(timetag);
-  const date = new Date(hasTimezone ? timetag : `${timetag}Z`);
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const parsed = new Date(hasTimezone ? timetag : `${timetag}Z`);
+  if (Number.isNaN(parsed.getTime())) {
+    return timetag;
+  }
+  return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function toMessage(dto: MessageAnswerDTO): Message {
   return {
     id: dto.id,
-    role: dto.role as Message['role'],
+    role: dto.role,
     timetag: formatTime(dto.timetag),
     content: dto.content,
   };
@@ -69,7 +78,12 @@ export async function getConversations(): Promise<ConversationSummary[]> {
     `${CONVERSATIONS_URL}/`,
     'Error al recuperar conversaciones'
   );
-  return data.conversations;
+  return data.conversations.map((conv) => ({
+    id: conv.id,
+    name: conv.name,
+    creation_date: conv.creation_date,
+    last_msg: conv.last_msg ? toMessage(conv.last_msg) : null,
+  }));
 }
 
 /** POST /api/conversaciones/ (el backend genera el ID; no recibe body) */
@@ -96,7 +110,10 @@ export async function sendMessage(msg: string, conversation_id: string): Promise
 }
 
 /** GET /api/conversaciones/{conversacion_id}?limite=N */
-export async function getConversation(conversation_id: string, limite: number = 20): Promise<Conversation> {
+export async function getConversation(
+  conversation_id: string,
+  limite: number = 20
+): Promise<Conversation> {
   const data = await request<HistorialDTO>(
     `${CONVERSATIONS_URL}/${encodeURIComponent(conversation_id)}?limite=${limite}`,
     'Error al recuperar conversación'
