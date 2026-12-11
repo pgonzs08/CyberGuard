@@ -10,7 +10,8 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir --requirement requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r requirements.txt
 
 # ------------------------------------------
 # Stubs gRPC (generación de código a partir del .proto)
@@ -22,12 +23,19 @@ RUN pip install --no-cache-dir --requirement requirements.txt
 # contiene. Esta etapa solo se reconstruye si cambia el .proto o el script.
 FROM builder AS stubs
 
+# Se fijan las versiones ya instaladas para que grpcio-tools no las modifique.
+RUN pip freeze | grep -E '^(grpcio|protobuf)==' > /tmp/constraints.txt \
+    || { echo "ERROR: añade grpcio y protobuf a requirements.txt (necesarios para generar los stubs gRPC)" >&2; exit 1; } \
+    && pip install --no-cache-dir --constraint /tmp/constraints.txt grpcio-tools
+
 COPY proto/ proto/
 COPY scripts/generate_stubs.sh scripts/generate_stubs.sh
 
 # Genera app/grpc_gen/ y comprueba que se importa: si el .proto es inválido o hay
 # incompatibilidad de versiones, el build falla aquí y no en ejecución.
-RUN sh scripts/generate_stubs.sh \
+# El script puede llegar con saltos de línea de Windows (CRLF), que /bin/sh no admite.
+RUN sed -i 's/\r$//' scripts/generate_stubs.sh \
+    && sh scripts/generate_stubs.sh \
     && python -c "from app.grpc_gen import qdrant_service_pb2, qdrant_service_pb2_grpc; print('Stubs gRPC OK')"
 
 FROM python:3.11-slim AS runner
