@@ -34,15 +34,18 @@ services:
   backend:
     restart: unless-stopped
     ports: !reset []
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    # Confía en las cabeceras X-Forwarded-* del proxy para que las redirecciones de
+    # FastAPI (p. ej. /api/conversaciones -> /api/conversaciones/) mantengan https.
+    # El backend solo es accesible desde la red de Docker.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips "*"
 
   frontend:
     build:
       dockerfile: Dockerfile
       args:
-        # La URL pública con la que el navegador llama a la API (mismo origen: el proxy
-        # reenvía /api al backend, así que no hay problemas de CORS).
-        VITE_API_URL: ${PUBLIC_URL}
+        # Ruta con la que el navegador llama a la API. Es relativa (mismo origen): el
+        # proxy reenvía /api/* al backend, así que no hay problemas de CORS.
+        VITE_API_BASE_URL: /api
     restart: unless-stopped
     ports: !reset []
     command: !reset null

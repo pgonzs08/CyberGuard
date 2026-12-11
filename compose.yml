@@ -74,20 +74,31 @@ services:
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.dev
 
     container_name: cyberguard_frontend
 
+    # El servidor de desarrollo (server.ts: Express + Vite) sirve la SPA y la API en
+    # el mismo origen: http://localhost:5173
     ports:
-      - "80:80"
       - "5173:5173"
 
     networks:
       - cyberguard_net
 
+    depends_on:
+      - backend
+
     environment:
       CHOKIDAR_USEPOLLING: "true"
-      VITE_API_URL: http://localhost:8000
+      PORT: "5173"
+      # server.ts reenvía /api/conversaciones/* al backend FastAPI. Quita el prefijo
+      # /api de la petición, por eso la URL base lo incluye.
+      BACKEND_API_URL: http://backend:8000/api
+      # Solo para /api/cve-lookup y /api/report-compile (servidos por server.ts).
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+    command: npm run dev
 
     develop:
       watch:
@@ -146,6 +157,23 @@ services:
     image: qdrant/qdrant:v1.20.0
 
     container_name: cyberguard_qdrant
+
+    healthcheck:
+      # La imagen no incluye curl/wget: se consulta /readyz con bash (/dev/tcp).
+      # `$$` evita que Compose interprete la variable.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/6333 &&
+          printf 'GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r status <&3 &&
+          [[ $$status == *' 200 '* ]]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
     # Sin puertos publicados: solo qdrant_service puede acceder a Qdrant (README 7.7).
     # Para depurar en local, publicar el puerto 6333 desde un compose.override.yml
@@ -217,7 +245,7 @@ services:
 
     depends_on:
       qdrant:
-        condition: service_started
+        condition: service_healthy
 
     # Único servicio conectado a ambas redes: recibe las consultas del backend
     # (cyberguard_net) y es el único que accede a Qdrant (qdrant_internal_net).
