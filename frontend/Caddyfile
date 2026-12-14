@@ -1,0 +1,26 @@
+# Servidor de la SPA de CyberGuard (imagen de producción del frontend).
+#
+# Variables de entorno (se sustituyen al arrancar Caddy):
+#   PORT         Puerto de escucha. Cloud Run lo inyecta; por defecto 80.
+#   BACKEND_URL  Backend al que se reenvía /api/*. Por defecto http://backend:8000
+#                (red de Docker Compose). En Cloud Run es la URL https://... del
+#                servicio backend.
+:{$PORT:80} {
+	encode gzip
+
+	# API: misma ruta y mismo origen para el navegador (sin CORS).
+	handle /api/* {
+		reverse_proxy {$BACKEND_URL:http://backend:8000} {
+			# Cloud Run enruta por el nombre de host: hay que enviar el del backend,
+			# no el del frontend.
+			header_up Host {http.reverse_proxy.upstream.host}
+		}
+	}
+
+	# SPA: cualquier ruta desconocida devuelve index.html.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

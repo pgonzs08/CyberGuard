@@ -594,7 +594,14 @@ class QdrantHandler:
         self._settings = settings
         self._collection_config = collection_config
         self._owns_client = client is None
-        self._client = client if client is not None else AsyncQdrantClient(url=settings.qdrant_url)
+        if client is None:
+            # La clave solo existe con Qdrant gestionado (QDRANT_API_KEY).
+            api_key = getattr(settings, "qdrant_api_key", None)
+            client = AsyncQdrantClient(
+                url=settings.qdrant_url,
+                api_key=api_key.get_secret_value() if api_key else None,
+            )
+        self._client = client
         self._core = _Core(settings, self._client)
         self.reader = QdrantReader(self._core)
 

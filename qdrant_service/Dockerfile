@@ -22,12 +22,21 @@ RUN pip install --no-cache-dir --requirement requirements.txt
 # contiene. Esta etapa solo se reconstruye si cambia el .proto o el script.
 FROM builder AS stubs
 
+# Se fijan las versiones ya instaladas para que grpcio-tools no las modifique.
+# pipefail: si falla cualquier comando de la tubería, falla el RUN (hadolint DL4006).
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN pip freeze | grep -E '^(grpcio|protobuf)==' > /tmp/constraints.txt \
+    || { echo "ERROR: añade grpcio y protobuf a requirements.txt (necesarios para generar los stubs gRPC)" >&2; exit 1; } \
+    && pip install --no-cache-dir --constraint /tmp/constraints.txt grpcio-tools
+
 COPY proto/ proto/
 COPY scripts/generate_stubs.sh scripts/generate_stubs.sh
 
 # Genera app/grpc_gen/ y comprueba que se importa: si el .proto es inválido o hay
 # incompatibilidad de versiones, el build falla aquí y no en ejecución.
-RUN sh scripts/generate_stubs.sh \
+# El script puede llegar con saltos de línea de Windows (CRLF), que /bin/sh no admite.
+RUN sed -i 's/\r$//' scripts/generate_stubs.sh \
+    && sh scripts/generate_stubs.sh \
     && python -c "from app.grpc_gen import qdrant_service_pb2, qdrant_service_pb2_grpc; print('Stubs gRPC OK')"
 
 FROM python:3.11-slim AS runner
@@ -42,14 +51,16 @@ COPY --from=builder /opt/venv /opt/venv
 
 ENV PATH="/opt/venv/bin:$PATH"
 
-COPY . .
+COPY --chown=10001:10001 . .
 
 # Stubs gRPC generados. Se copian DESPUÉS del código para que prevalezcan sobre
 # cualquier copia local obsoleta de app/grpc_gen.
-COPY --from=stubs /app/app/grpc_gen /app/app/grpc_gen
+COPY --from=stubs --chown=10001:10001 /app/app/grpc_gen /app/app/grpc_gen
 
-RUN useradd -m appuser && chown -R appuser:appuser .
-USER appuser
+# Usuario no root con UID/GID numéricos fijos (hadolint DL3066).
+RUN groupadd -g 10001 appuser && useradd -m -u 10001 -g appuser appuser \
+    && chown 10001:10001 /app
+USER 10001:10001
 
 # 8080: HTTP (healthcheck y documentación). 50051: gRPC (solo lectura).
 EXPOSE 8080 50051

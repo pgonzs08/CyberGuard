@@ -30,28 +30,25 @@ RUN npm run build
 # Ajusta la etiqueta fijada a la versión exacta deseada de Caddy.
 FROM caddy:2.10.2-alpine AS runner
 
-# Crear grupo y usuario no root (principio de mínimo privilegio)
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+# Crear grupo y usuario no root (principio de mínimo privilegio) con UID/GID
+# numéricos fijos para que se resuelvan igual en el host (hadolint DL3066).
+RUN addgroup -S -g 10001 appgroup && adduser -S -u 10001 -G appgroup appuser
 
 WORKDIR /srv
 
 # Copiar únicamente los archivos estáticos compilados con permisos del usuario no root
-COPY --from=builder --chown=appuser:appgroup /app/dist /srv
+COPY --from=builder --chown=10001:10001 /app/dist /srv
 
-# Configurar Caddy en puerto no privilegiado 8080 con soporte SPA y almacenamiento en /tmp
-RUN mkdir -p /etc/caddy /tmp/caddy-data /tmp/caddy-config && \
-    printf ':80 {\n\
-    root * /srv\n\
-    try_files {path} /index.html\n\
-    file_server\n\
-    encode gzip\n\
-}\n' > /etc/caddy/Caddyfile && \
-    chown -R appuser:appgroup /srv /etc/caddy /tmp/caddy-data /tmp/caddy-config
+# Configuración de Caddy: puerto ($PORT, 80 por defecto), SPA y proxy de /api
+# hacia $BACKEND_URL (ver Caddyfile). Datos y configuración de Caddy en /tmp.
+COPY --chown=10001:10001 Caddyfile /etc/caddy/Caddyfile
+RUN mkdir -p /tmp/caddy-data /tmp/caddy-config && \
+    chown -R 10001:10001 /tmp/caddy-data /tmp/caddy-config
 
 ENV XDG_DATA_HOME=/tmp/caddy-data \
     XDG_CONFIG_HOME=/tmp/caddy-config
 
-USER appuser
+USER 10001:10001
 
 EXPOSE 80
 

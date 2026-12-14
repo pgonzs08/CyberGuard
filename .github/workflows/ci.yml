@@ -60,6 +60,7 @@ jobs:
         dockerfile:
           - ./backend/Dockerfile
           - ./frontend/Dockerfile
+          - ./frontend/Dockerfile.dev
           - ./qdrant_service/Dockerfile
     steps:
       - name: Descargar el código del repositorio
@@ -72,7 +73,7 @@ jobs:
           failure-threshold: warning
 
   # ------------------------------------------
-  # 2. Pruebas unitarias (Backend y Frontend)
+  # 2. Pruebas unitarias (Backend, qdrant_service y Frontend)
   # ------------------------------------------
   unit-tests:
     needs:
@@ -99,6 +100,22 @@ jobs:
           NVIDIA_EMBEDDING_MODEL: test-model
         run: pytest app/tests/
 
+      # Entorno virtual propio: las dependencias de qdrant_service (p. ej. protobuf<6)
+      # no coinciden con las del backend y no deben mezclarse.
+      - name: Instalar dependencias y Pytest para qdrant_service
+        run: |
+          python -m venv .venv-qdrant
+          .venv-qdrant/bin/pip install --no-cache-dir -r ./qdrant_service/requirements.txt pytest
+
+      # Las pruebas usan Qdrant en memoria, TAXII y NIM simulados: no necesitan red
+      # ni servicios externos (definir QDRANT_TEST_URL para probar contra un Qdrant real).
+      - name: Ejecutar pruebas unitarias de qdrant_service
+        working-directory: ./qdrant_service
+        env:
+          NVIDIA_API_KEY: test-key
+          NVIDIA_EMBEDDING_MODEL: test-model
+        run: ../.venv-qdrant/bin/pytest app/tests/
+
       - name: Configurar Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -120,6 +137,17 @@ jobs:
   integration-tests:
     needs: unit-tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # qdrant_service se niega a arrancar si estas variables están vacías. En PRs
+      # desde forks (o si no se han configurado los secretos) se usan valores
+      # ficticios: el servicio arranca igual y reintenta la conexión con NIM en
+      # segundo plano, sin afectar a su healthcheck.
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY || 'ci-dummy-key' }}
+      NVIDIA_EMBEDDING_MODEL: ${{ secrets.NVIDIA_EMBEDDING_MODEL || 'ci-dummy-model' }}
+      # Sin sincronización autónoma: CI no debe descargar NVD/MITRE ni gastar cuota de NIM.
+      SYNC_ENABLED: 'false'
+      QDRANT_LOW_MEMORY: 'false'
     steps:
       - name: Descargar el código del repositorio
         uses: actions/checkout@v4
@@ -127,18 +155,38 @@ jobs:
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Levantar servicios para pruebas de integración
-        env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_EMBEDDING_MODEL: ${{ secrets.NVIDIA_EMBEDDING_MODEL }}
-        run: docker compose up -d --wait
+      - name: Validar la configuración de Docker Compose
+        run: docker compose config --quiet
 
-      - name: Ejecutar pruebas de integración del Backend
-        run: docker compose exec -T backend pytest app/tests
+      # Solo el backend y sus dependencias (mongo, qdrant, qdrant_service): el
+      # frontend de desarrollo no interviene en estas pruebas.
+      - name: Construir y levantar servicios para pruebas de integración
+        run: docker compose up -d --build --wait --wait-timeout 300 backend
+
+      - name: Comprobar que los servicios responden
+        run: |
+          set -euo pipefail
+          for url in http://localhost:8080/health http://localhost:8000/ http://localhost:8000/api/; do
+            echo "-> $url"
+            curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors "$url"
+            echo
+          done
+
+      - name: Comprobar conectividad backend -> MongoDB
+        run: curl --fail --silent --show-error http://localhost:8000/api/conversaciones/
+
+      - name: Ejecutar pruebas del Backend dentro del contenedor
+        # El contenedor se ejecuta como usuario no root y /app no es escribible:
+        # se desactiva la caché de pytest para evitar avisos.
+        run: docker compose exec -T backend pytest -p no:cacheprovider app/tests
+
+      - name: Mostrar logs de los servicios si algo falla
+        if: failure()
+        run: docker compose logs --no-color --timestamps
 
       - name: Apagar entorno de integración y limpiar volúmenes
         if: always()
-        run: docker compose down -v
+        run: docker compose down -v --remove-orphans
 
   # ------------------------------------------
   # 4. Build y Push a GitHub Container Registry

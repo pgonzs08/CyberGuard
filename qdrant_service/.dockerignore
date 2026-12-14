@@ -1,0 +1,12 @@
+# Entornos, cachés y secretos locales: nunca forman parte de la imagen.
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.env
+.env.*
+# Los stubs gRPC se generan durante el build (ver Dockerfile).
+app/grpc_gen
