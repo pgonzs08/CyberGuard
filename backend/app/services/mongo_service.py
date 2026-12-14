@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from app.core.settings import MONGO_URI
+from app.core.settings import MONGO_DB_NAME, MONGO_URI
 from app.model.conversation import Conversation, ConversationDAL, MessageEntry
 
 
@@ -11,7 +11,8 @@ class MongoService:
 
         # Instancia el cliente asíncrono requerido por el DAL
         self._client = AsyncIOMotorClient(MONGO_URI)
-        self._db = self._client.get_database()
+        # La base de datos de la URI si la indica; si no, MONGO_DB_NAME.
+        self._db = self._client.get_default_database(default=MONGO_DB_NAME)
         
         # Inicializa la capa de acceso a datos de conversaciones
         self._conversation_dal = ConversationDAL(self._db.get_collection("conversations"))

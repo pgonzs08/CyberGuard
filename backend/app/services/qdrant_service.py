@@ -10,6 +10,9 @@ Variables de entorno:
     QDRANT_SERVICE_HOST      Host del microservicio.          (qdrant_service)
     QDRANT_SERVICE_PORT      Puerto gRPC.                     (50051)
     QDRANT_SERVICE_TIMEOUT   Plazo por llamada, en segundos.  (15)
+    QDRANT_SERVICE_TLS       Conexión cifrada (true/false).   (false)
+                             Activarlo cuando el servicio está detrás de un
+                             endpoint HTTPS, como Cloud Run (*.run.app:443).
 
 Las llamadas `search*` conservan el contrato original de este módulo: nunca
 lanzan excepciones, registran el error y devuelven una lista vacía, de modo que
@@ -88,6 +91,10 @@ class QdrantServiceNotFound(QdrantServiceError):
     """El documento solicitado no está indexado."""
 
 
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in {"1", "true", "on", "yes"}
+
+
 def _translate(exc: grpc.RpcError) -> QdrantServiceError:
     code = exc.code() if callable(getattr(exc, "code", None)) else None
     details = exc.details() if callable(getattr(exc, "details", None)) else str(exc)
@@ -149,9 +156,15 @@ class QdrantService:
         self._channel = None
         if stub is None:
             pb2, pb2_grpc = _load_generated_code()
-            # Red interna de Docker: sin TLS. Un único canal compartido y seguro
-            # entre hilos; no se debe crear uno por petición.
-            self._channel = grpc.insecure_channel(self.target, options=_CHANNEL_OPTIONS)
+            # Un único canal compartido y seguro entre hilos; no se debe crear uno
+            # por petición. En la red interna de Docker va sin TLS; en Cloud Run
+            # (QDRANT_SERVICE_TLS=true) el servicio solo se expone por HTTPS.
+            if _env_flag("QDRANT_SERVICE_TLS"):
+                self._channel = grpc.secure_channel(
+                    self.target, grpc.ssl_channel_credentials(), options=_CHANNEL_OPTIONS
+                )
+            else:
+                self._channel = grpc.insecure_channel(self.target, options=_CHANNEL_OPTIONS)
             stub = pb2_grpc.QdrantServiceStub(self._channel)
         elif pb2 is None:
             raise ValueError("Si se indica `stub` también hay que indicar `pb2`")

@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     qdrant_host: str = "localhost"
     qdrant_port: int = Field(6333, ge=1, le=65535)
+    # Qdrant gestionado (p. ej. Qdrant Cloud): URL completa del clúster y su clave.
+    # Si QDRANT_CLOUD_URL está definida, sustituye a QDRANT_HOST y QDRANT_PORT.
+    qdrant_cloud_url: str | None = None
+    qdrant_api_key: SecretStr | None = None
     qdrant_cve_collection: str = Field("cyberguard_cves", min_length=1)
     qdrant_mitre_collection: str = Field("cyberguard_mitre_attack", min_length=1)
     # Perfil de bajo consumo de memoria (servidores con poca RAM): vectores
@@ -182,6 +186,24 @@ class Settings(BaseSettings):
             return None
         return v
 
+    @field_validator("qdrant_cloud_url", "qdrant_api_key", mode="before")
+    @classmethod
+    def _qdrant_cloud_opcional(cls, v):
+        # Una cadena vacía equivale a "sin Qdrant gestionado".
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("qdrant_cloud_url")
+    @classmethod
+    def _validar_url_qdrant(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.rstrip("/")
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("debe empezar por http:// o https://")
+        return v
+
     @field_validator("nvidia_base_url", "nvd_api_url", "mitre_taxii_url")
     @classmethod
     def _validar_url(cls, v: str) -> str:
@@ -212,6 +234,8 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     @property
     def qdrant_url(self) -> str:
+        if self.qdrant_cloud_url:
+            return self.qdrant_cloud_url
         return f"http://{self.qdrant_host}:{self.qdrant_port}"
 
     @property
