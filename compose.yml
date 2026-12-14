@@ -223,7 +223,9 @@ services:
       NVIDIA_API_KEY: ${NVIDIA_API_KEY}
       NVIDIA_EMBEDDING_MODEL: ${NVIDIA_EMBEDDING_MODEL}
 
-      # Sincronización autónoma de las colecciones (UpdateWorker, README 7.5)
+      # Sincronización autónoma de las colecciones (UpdateWorker, README 7.5).
+      # SYNC_ENABLED=false la desactiva (p. ej. en las pruebas de integración de CI).
+      SYNC_ENABLED: ${SYNC_ENABLED:-true}
       SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-24}
 
       # Clave del NVD (opcional): sin ella el límite de peticiones es muy bajo

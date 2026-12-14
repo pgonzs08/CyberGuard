@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 from tenacity import wait_none
-from test_stix_attack import coa, rel, tactic, technique
 
 from app.domain import CollectionState
 from app.services import qdrant_handler as handler_mod
@@ -17,6 +16,7 @@ from app.services.embedding_service import EmbeddingUnavailableError
 from app.services.mitre_sync import _OVERLAP, MitreSyncService
 from app.services.qdrant_handler import QdrantHandler
 from app.services.taxii_client import TAXIICollection, TAXIIError
+from app.tests.test_stix_attack import coa, rel, tactic, technique
 
 REAL_URL = os.getenv("QDRANT_TEST_URL")
 DIM, MODEL = 3, "nvidia/test-model"
@@ -105,7 +105,9 @@ async def setup(objects=None, collections=(ENT,), taxii=None, embeddings=None):
     )
     from qdrant_client import AsyncQdrantClient
 
-    client = AsyncQdrantClient(url=REAL_URL)
+    # Sin QDRANT_TEST_URL se usa el modo local en memoria de qdrant-client: no hace
+    # falta un servidor Qdrant (con url=None el cliente intentaría localhost:6333).
+    client = AsyncQdrantClient(url=REAL_URL) if REAL_URL else AsyncQdrantClient(location=":memory:")
 
     handler = QdrantHandler(settings, client=client)
     await handler.initialize(DIM, MODEL)
