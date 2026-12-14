@@ -78,3 +78,14 @@ build/
 /infra/.terraform
 /infra/*.tar.gz
 /infra/terraform
+# Estado y planes: contienen los secretos en texto plano (URI de Mongo, API keys)
+*.tfstate
+*.tfstate.*
+/infra/plan
+*.tfplan
+crash.log
+crash.*.log
+# Valores locales (proyecto, URLs); se sube terraform.tfvars.example
+*.tfvars
+!*.tfvars.example
+_backup_vm_original/
