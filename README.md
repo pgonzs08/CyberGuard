@@ -710,3 +710,124 @@ Por ejemplo:
 Los resultados obtenidos se incorporarán al contexto de los agentes para complementar sus capacidades de razonamiento y generación de respuestas.
 
 **En definitiva, QDrant Handler constituye el componente responsable de mantener de forma autónoma y proporcionar, en modo de solo lectura al backend, la memoria vectorial especializada de CyberGuard, actuando como intermediario entre el backend multiagente, los servicios de generación de embeddings de NVIDIA NIM y la base de datos vectorial Qdrant.**
+
+## 8. Despliegue en Terraform
+
+La infraestructura de CyberGuard en Google Cloud Platform (GCP) se define íntegramente como código con Terraform, en el directorio [`infra/`](infra/). No se crea ningún recurso a mano desde la consola: redes, servicios, secretos, identidades, permisos e imágenes se declaran en archivos versionados junto al código de la aplicación.
+
+### 8.1. Por qué Infraestructura como Código
+
+- **Reproducibilidad:** un `terraform apply` sobre un proyecto vacío levanta la plataforma completa. Cualquier miembro del equipo obtiene el mismo resultado, sin pasos manuales que olvidar.
+- **Trazabilidad:** los cambios de infraestructura pasan por Git y por revisión, igual que el código. `terraform plan` muestra qué se va a crear, modificar o destruir antes de aplicarlo.
+- **Coherencia entre código e infraestructura:** Terraform construye las imágenes a partir del código fuente y despliega una revisión nueva solo cuando ese código cambia.
+- **Cumplimiento por diseño:** las reglas de seguridad y de ubicación de los datos son validaciones de las variables, no convenciones. Por ejemplo, Terraform rechaza cualquier región de GCP que no sea europea.
+
+### 8.2. Estructura de `infra/`
+
+| Archivo | Contenido |
+|---|---|
+| `versions.tf` | Versiones de Terraform (>= 1.5) y de los proveedores: `google` y `docker` (construye y sube las imágenes). |
+| `variables.tf` | Parámetros del despliegue, con descripción y validaciones (región europea, formato de las URLs, claves no vacías). |
+| `main.tf` | Recursos comunes: APIs, VPC y secretos de NVIDIA NIM y NVD. |
+| `cloudrun.tf` | Despliegue Cloud Native: Cloud Run, Artifact Registry, Cloud NAT, Cloud Scheduler y conexión con MongoDB Atlas y Qdrant Cloud. |
+| `outputs.tf` | Datos útiles tras el despliegue: URL pública, IP de salida y comandos de operación. |
+| `terraform.tfvars.example` | Plantilla de configuración **sin secretos**. |
+
+El directorio `infra/` se ejecuta desde **fuera** de la carpeta del proyecto: la variable `app_source_dir` apunta por defecto a `../CyberGuard`, desde donde se leen el código y los Dockerfiles de cada servicio.
+
+### 8.3. Arquitectura desplegada (Cloud Native)
+
+```mermaid
+graph TD
+    User((Usuario)) -->|HTTPS| FE
+
+    subgraph GCP [Google Cloud Platform - región europea]
+        FE[frontend<br/>Cloud Run público<br/>Caddy: SPA + proxy /api]
+        BE[backend<br/>Cloud Run solo interno<br/>FastAPI multiagente]
+        QS[qdrant-service<br/>Cloud Run solo interno<br/>gRPC de solo lectura]
+        JOB[cyberguard-sync<br/>Cloud Run Job]
+        SCH[Cloud Scheduler]
+        SM[(Secret Manager)]
+        AR[(Artifact Registry)]
+        NAT[Cloud NAT<br/>IP estática de salida]
+    end
+
+    FE -->|/api/*| BE
+    BE -->|gRPC + TLS| QS
+    SCH -->|diario| JOB
+
+    BE --> NAT
+    QS --> NAT
+    JOB --> NAT
+
+    NAT --> ATLAS[(MongoDB Atlas)]
+    NAT --> QC[(Qdrant Cloud)]
+    NAT --> NIM[NVIDIA NIM]
+    NAT --> EXT["NVD / MITRE ATT&CK (TAXII)"]
+
+    SM -. secretos .-> BE
+    SM -. secretos .-> QS
+    SM -. secretos .-> JOB
+    AR -. imágenes .-> FE
+    AR -. imágenes .-> BE
+    AR -. imágenes .-> QS
+```
+
+Cada componente de la aplicación se ha llevado al servicio gestionado de GCP más adecuado:
+
+| Componente | Servicio | Motivo |
+|---|---|---|
+| Frontend | Cloud Run, **público** | Es el único punto de entrada. Su Caddy sirve la SPA y reenvía `/api/*` al backend desde el mismo origen, así que no hace falta CORS ni exponer el backend. |
+| Backend | Cloud Run, **solo tráfico interno** | No es accesible desde Internet. Solo lo alcanza el frontend, cuyas peticiones salen por la VPC y cuentan como tráfico interno. |
+| qdrant_service | Cloud Run, **solo tráfico interno** | Mantiene el aislamiento de la sección 7.7. Recibe gRPC sobre HTTP/2 (`h2c`) y el backend se conecta a él con TLS (`QDRANT_SERVICE_TLS=true`). |
+| Sincronización NVD / MITRE | Cloud Run Job + Cloud Scheduler | En Cloud Run la CPU se congela entre peticiones, así que un hilo en segundo plano no es fiable. Por eso el servicio arranca con `SYNC_ENABLED=false` y la sincronización se ejecuta como un job independiente (`python -m app.sync_job`). Cloud Scheduler lo lanza a diario, con un tiempo máximo de hasta 24 h para la carga inicial. Terraform también lanza una ejecución cada vez que cambia la imagen. |
+| MongoDB | MongoDB Atlas | Base de datos gestionada, con copias de seguridad y alta disponibilidad, en lugar de un contenedor con disco propio. |
+| Qdrant | Qdrant Cloud | Base vectorial gestionada. Solo `qdrant_service` y el job de sincronización tienen su API key. |
+| Imágenes | Artifact Registry | El proveedor `docker` construye las tres imágenes con el Docker local y las etiqueta con el hash de su código fuente. Cloud Run las referencia por *digest*, de modo que cada revisión es inmutable y solo se crea una nueva cuando el código cambia. |
+| Salida a Internet | Direct VPC egress + Cloud NAT | Todo el tráfico saliente usa una IP pública estática (output `nat_ip`). Esa IP es la única que se autoriza en el *Network Access* de MongoDB Atlas, en lugar de abrir la base de datos a cualquier origen. |
+
+Todos los servicios escalan **de 0 a N instancias** (`*_max_instances`, 3 por defecto), lo que materializa las características de elasticidad rápida y servicio medido de la sección 2: sin tráfico no hay instancias en marcha ni coste de cómputo.
+
+### 8.4. Seguridad
+
+- **Secretos fuera del código y de los archivos.** Las claves de NVIDIA NIM, NVD y Qdrant Cloud y la cadena de conexión de MongoDB Atlas se pasan como variables de entorno `TF_VAR_*`, nunca en `terraform.tfvars`. Terraform las guarda en **Secret Manager**, replicadas solo en la región elegida, y Cloud Run las inyecta en los contenedores con la versión fijada. Al rotar un secreto se despliega automáticamente una revisión nueva.
+- **Mínimo privilegio.** Cada componente (frontend, backend, qdrant y scheduler) tiene su propia cuenta de servicio, con acceso solo a los secretos que necesita. Por ejemplo, el backend no puede leer la API key de Qdrant, y el scheduler solo tiene permiso para lanzar el job de sincronización.
+- **Superficie de ataque mínima.** Solo el frontend acepta tráfico de Internet. El backend y qdrant_service rechazan cualquier petición que no llegue desde la VPC.
+- **Soberanía de los datos.** La variable `region` solo admite regiones `europe-*`, por defecto `europe-west1`. Todos los recursos de GCP se crean en ella: servicios, imágenes, red y secretos.
+- **Sin credenciales en disco para la autenticación.** El proveedor de Google usa las credenciales de `gcloud auth application-default login`, o la variable `GOOGLE_OAUTH_ACCESS_TOKEN`. Las imágenes se suben a Artifact Registry con un token de corta duración de esa misma identidad.
+
+### 8.5. Cómo desplegar
+
+**Requisitos:** Terraform >= 1.5, Google Cloud CLI (`gcloud`), Docker en ejecución, un proyecto de GCP con facturación, un clúster de MongoDB Atlas y otro de Qdrant Cloud.
+
+```bash
+# 1. Autenticación en GCP (no se guarda ninguna clave en el proyecto)
+gcloud auth application-default login
+
+# 2. Configuración no secreta
+cd infra
+cp terraform.tfvars.example terraform.tfvars   # rellenar project_id, region, qdrant_url...
+
+# 3. Secretos, solo como variables de entorno
+export TF_VAR_nvidia_api_key="..."
+export TF_VAR_mongodb_uri="mongodb+srv://..."
+export TF_VAR_qdrant_api_key="..."
+export TF_VAR_nvd_api_key="..."               # opcional, pero recomendable
+
+# 4. Revisar y aplicar
+terraform init
+terraform plan
+terraform apply
+```
+
+En Windows con Docker Desktop hay que indicar además `docker_host = "npipe:////./pipe/dockerDesktopLinuxEngine"` en `terraform.tfvars`.
+
+Tras el despliegue:
+
+1. `terraform output nat_ip`: autorizar esa IP (`<ip>/32`) en el *Network Access* de MongoDB Atlas.
+2. `terraform output cloud_run_url`: dirección pública de CyberGuard.
+3. `terraform output sync_run_command`: comando para lanzar una sincronización sin esperar a Cloud Scheduler.
+
+Para desplegar una versión nueva basta con volver a ejecutar `terraform apply`. Terraform solo reconstruye las imágenes cuyo código ha cambiado y crea en Cloud Run las revisiones correspondientes.
+
+> **Estado de Terraform.** El estado (`terraform.tfstate`) se guarda en local y está excluido de Git, igual que `terraform.tfvars`. Contiene en claro los valores de las variables sensibles, así que debe tratarse como un secreto más.
