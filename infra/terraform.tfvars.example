@@ -3,23 +3,15 @@
 
 project_id = "tu-id-de-proyecto"
 
-# Región europea. Madrid: "europe-southwest1". Bélgica (más habitual y con más tipos de máquina): "europe-west1".
+# Región europea. Madrid: "europe-southwest1". Bélgica: "europe-west1".
 region = "europe-west1"
-
-# HTTPS: indica tu dominio (con un registro A hacia la IP de salida), o pon use_sslip_domain = true.
-# domain           = "cyberguard.midominio.eu"
-# use_sslip_domain = true
 
 # nvidia_embedding_model = "nvidia/nemotron-3.5-embed-8b"
 # nvd_backfill_years     = "2"
-# machine_type           = "e2-standard-2"
 
 # ---------------------------------------------------------------------------
 # Despliegue Cloud Native (Cloud Run + MongoDB Atlas + Qdrant Cloud)
 # ---------------------------------------------------------------------------
-# Migración: ambos despliegues conviven. Cuando Cloud Run funcione, pon enable_vm = false
-# (destruye la VM, su disco de datos y sus snapshots).
-# enable_vm        = true
 # enable_cloud_run = true
 
 # Docker local con el que se construyen las imágenes. En Windows con Docker Desktop:

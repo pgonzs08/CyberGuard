@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -9,6 +10,27 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
+
+// ---- Rate-limit de la API ----
+// Límite general para todos los endpoints /api.
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutos
+  limit: 100, // peticiones por IP y ventana
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Demasiadas peticiones. Inténtalo de nuevo más tarde.' },
+});
+
+// Límite más estricto para los endpoints que consultan el modelo de IA.
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minuto
+  limit: 10, // peticiones por IP y ventana
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Demasiadas consultas al modelo. Espera un momento antes de reintentar.' },
+});
+
+app.use('/api', apiLimiter);
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -211,7 +233,7 @@ app.get('/api/conversaciones/:conversacion_id', async (req, res) => {
 });
 
 /** POST /api/conversaciones/:conversacion_id */
-app.post('/api/conversaciones/:conversacion_id', async (req, res) => {
+app.post('/api/conversaciones/:conversacion_id', aiLimiter, async (req, res) => {
   if (await proxyToExternalBackend(req, res)) return;
 
   const { conversacion_id } = req.params;
@@ -288,7 +310,7 @@ Cuando menciones vulnerabilidades o técnicas relevantes, cita identificadores e
 
 // ---- Endpoints de CVE/ATT&CK y Reportes ----
 
-app.post('/api/cve-lookup', async (req, res) => {
+app.post('/api/cve-lookup', aiLimiter, async (req, res) => {
   try {
     const { query } = req.body as { query?: string };
     const cleanQuery = (query || '').trim();
@@ -343,7 +365,7 @@ Incluye hasta 2-3 identificadores relacionados reales en formato CVE-XXXX-XXXX o
   }
 });
 
-app.post('/api/report-compile', async (req, res) => {
+app.post('/api/report-compile', aiLimiter, async (req, res) => {
   try {
     const { title, style, conversations } = req.body as {
       title?: string;
@@ -405,7 +427,14 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    // Limita el fallback SPA, que lee index.html del disco en cada petición.
+    const spaFallbackLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000, // 15 minutos
+      limit: 300, // peticiones por IP y ventana
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+    });
+    app.get('*', spaFallbackLimiter, (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

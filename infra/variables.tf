@@ -12,7 +12,7 @@ variable "project_id" {
 }
 
 variable "region" {
-  description = "Región de GCP. Debe ser europea: todos los recursos (VM, discos, copias, bucket y secretos) se crean en ella."
+  description = "Región de GCP. Debe ser europea: todos los recursos (Cloud Run, imágenes, red y secretos) se crean en ella."
   type        = string
   default     = "europe-west1" # Bélgica. Alternativa más cercana a España: europe-southwest1 (Madrid).
 
@@ -20,71 +20,6 @@ variable "region" {
     condition     = startswith(var.region, "europe-")
     error_message = "La región debe ser europea (europe-...), para que los datos no salgan de la UE."
   }
-}
-
-variable "zone" {
-  description = "Zona dentro de la región. Si es null se usa <region>-b."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.zone == null || startswith(coalesce(var.zone, ""), "europe-")
-    error_message = "La zona debe ser europea (europe-...)."
-  }
-}
-
-# ---------------------------------------------------------------------------
-# Tamaño de la máquina
-# ---------------------------------------------------------------------------
-variable "machine_type" {
-  description = "Tipo de máquina. e2-standard-2 (2 vCPU, 8 GB) deja margen para construir las imágenes en la propia VM."
-  type        = string
-  default     = "e2-standard-2"
-}
-
-variable "boot_disk_gb" {
-  description = "Tamaño del disco de arranque (sistema, Docker e imágenes)."
-  type        = number
-  default     = 40
-}
-
-variable "data_disk_gb" {
-  description = "Tamaño del disco de datos (MongoDB y Qdrant). Sobrevive a la recreación de la VM."
-  type        = number
-  default     = 50
-}
-
-variable "data_disk_type" {
-  description = "Tipo del disco de datos. Qdrant guarda los vectores en disco: se recomienda SSD."
-  type        = string
-  default     = "pd-balanced"
-}
-
-# ---------------------------------------------------------------------------
-# Acceso web
-# ---------------------------------------------------------------------------
-variable "domain" {
-  description = "Dominio que apunta a la IP de la VM. Con dominio, Caddy obtiene un certificado HTTPS automáticamente. Vacío = sin dominio propio."
-  type        = string
-  default     = ""
-}
-
-variable "use_sslip_domain" {
-  description = "Si no tienes dominio, usa <ip>.sslip.io (servicio de DNS gratuito de terceros) para poder servir HTTPS."
-  type        = bool
-  default     = false
-}
-
-variable "allowed_http_cidrs" {
-  description = "Orígenes que pueden acceder a los puertos 80 y 443. Con HTTPS automático, el puerto 80 debe estar abierto a todo Internet."
-  type        = list(string)
-  default     = ["0.0.0.0/0"]
-}
-
-variable "ssh_source_ranges" {
-  description = "Rangos adicionales con acceso SSH directo. Por defecto solo se accede por IAP (sin SSH abierto a Internet)."
-  type        = list(string)
-  default     = []
 }
 
 # ---------------------------------------------------------------------------
@@ -126,21 +61,9 @@ variable "nvd_backfill_years" {
   default     = "2"
 }
 
-variable "sync_interval_hours" {
-  description = "Cada cuántas horas se sincroniza con el NVD y con MITRE ATT&CK."
-  type        = number
-  default     = 24
-}
-
 # ---------------------------------------------------------------------------
-# Migración: VM (Docker Compose) -> Cloud Native (Cloud Run + servicios gestionados)
+# Despliegue Cloud Native (Cloud Run + servicios gestionados)
 # ---------------------------------------------------------------------------
-variable "enable_vm" {
-  description = "Mantiene el despliegue antiguo en la VM. Ponlo a false cuando Cloud Run funcione: Terraform destruirá la VM, su disco de datos (MongoDB y Qdrant locales), los snapshots y el bucket de paquetes."
-  type        = bool
-  default     = true
-}
-
 variable "enable_cloud_run" {
   description = "Crea el despliegue Cloud Native: Cloud Run, Artifact Registry, Cloud Scheduler y Cloud NAT, conectado a MongoDB Atlas y Qdrant Cloud."
   type        = bool

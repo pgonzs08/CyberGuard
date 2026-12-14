@@ -7,10 +7,6 @@ terraform {
       # >= 6.40: invoker_iam_disabled en Cloud Run.
       version = ">= 6.40, < 8.0"
     }
-    archive = {
-      source  = "hashicorp/archive"
-      version = "~> 2.4"
-    }
     # Construye las imágenes con el Docker local y las sube a Artifact Registry.
     docker = {
       source  = "kreuzwerker/docker"
@@ -25,7 +21,6 @@ terraform {
 provider "google" {
   project = var.project_id
   region  = var.region
-  zone    = local.zone
 }
 
 # Token de corta duración de la identidad con la que se ejecuta Terraform: sirve para

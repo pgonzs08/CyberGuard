@@ -15,7 +15,7 @@
 # es la IP que hay que autorizar en MongoDB Atlas (y, si se quiere, en Qdrant Cloud).
 #
 # Las imágenes se construyen con el Docker local y se suben a Artifact Registry.
-# Sustituye a la VM (main.tf); ambos despliegues pueden convivir durante la migración.
+# Los recursos comunes (APIs, VPC y secretos de NVIDIA y NVD) están en main.tf.
 # ===========================================================================
 
 locals {
@@ -195,7 +195,7 @@ resource "google_secret_manager_secret" "mongodb" {
 resource "google_secret_manager_secret_version" "mongodb" {
   count = local.run
 
-  secret      = google_secret_manager_secret.mongodb[0].id
+  secret = google_secret_manager_secret.mongodb[0].id
   # Quita comillas y espacios sobrantes (p. ej. al copiar el valor de un .env):
   # una comilla al final hace que pymongo la tome como nombre de base de datos.
   secret_data = trim(var.mongodb_uri, "\"' \t\r\n")
