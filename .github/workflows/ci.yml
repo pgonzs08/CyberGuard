@@ -47,14 +47,14 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: app/frontend/package-lock.json
 
       - name: Instalar dependencias del Frontend
-        working-directory: ./frontend
+        working-directory: ./app/frontend
         run: npm ci
 
       - name: Linter en Frontend (Oxlint)
-        working-directory: ./frontend
+        working-directory: ./app/frontend
         run: npm run lint
 
   hadolint:
@@ -62,10 +62,10 @@ jobs:
     strategy:
       matrix:
         dockerfile:
-          - ./backend/Dockerfile
-          - ./frontend/Dockerfile
-          - ./frontend/Dockerfile.dev
-          - ./qdrant_service/Dockerfile
+          - ./app/backend/Dockerfile
+          - ./app/frontend/Dockerfile
+          - ./app/frontend/Dockerfile.dev
+          - ./app/qdrant_service/Dockerfile
     steps:
       - name: Descargar el código del repositorio
         uses: actions/checkout@v4
@@ -95,10 +95,10 @@ jobs:
           python-version: '3.11'
 
       - name: Instalar dependencias y Pytest para Backend
-        run: pip install --no-cache-dir -r ./backend/requirements.txt pytest
+        run: pip install --no-cache-dir -r ./app/backend/requirements.txt pytest
 
       - name: Ejecutar pruebas unitarias del Backend
-        working-directory: ./backend
+        working-directory: ./app/backend
         env:
           NVIDIA_API_KEY: test-key
           NVIDIA_EMBEDDING_MODEL: test-model
@@ -109,30 +109,30 @@ jobs:
       - name: Instalar dependencias y Pytest para qdrant_service
         run: |
           python -m venv .venv-qdrant
-          .venv-qdrant/bin/pip install --no-cache-dir -r ./qdrant_service/requirements.txt pytest
+          .venv-qdrant/bin/pip install --no-cache-dir -r ./app/qdrant_service/requirements.txt pytest
 
       # Las pruebas usan Qdrant en memoria, TAXII y NIM simulados: no necesitan red
       # ni servicios externos (definir QDRANT_TEST_URL para probar contra un Qdrant real).
       - name: Ejecutar pruebas unitarias de qdrant_service
-        working-directory: ./qdrant_service
+        working-directory: ./app/qdrant_service
         env:
           NVIDIA_API_KEY: test-key
           NVIDIA_EMBEDDING_MODEL: test-model
-        run: ../.venv-qdrant/bin/pytest app/tests/
+        run: ../../.venv-qdrant/bin/pytest app/tests/
 
       - name: Configurar Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: app/frontend/package-lock.json
 
       - name: Instalar dependencias del Frontend
-        working-directory: ./frontend
+        working-directory: ./app/frontend
         run: npm ci
 
       - name: Ejecutar pruebas unitarias del Frontend
-        working-directory: ./frontend
+        working-directory: ./app/frontend
         run: npm test -- --run
 
   # ------------------------------------------
@@ -211,14 +211,14 @@ jobs:
       matrix:
         include:
           - service: backend
-            context: ./backend
-            dockerfile: ./backend/Dockerfile
+            context: ./app/backend
+            dockerfile: ./app/backend/Dockerfile
           - service: frontend
-            context: ./frontend
-            dockerfile: ./frontend/Dockerfile
+            context: ./app/frontend
+            dockerfile: ./app/frontend/Dockerfile
           - service: qdrant_service
-            context: ./qdrant_service
-            dockerfile: ./qdrant_service/Dockerfile
+            context: ./app/qdrant_service
+            dockerfile: ./app/qdrant_service/Dockerfile
 
     steps:
       - name: Descargar el código del repositorio

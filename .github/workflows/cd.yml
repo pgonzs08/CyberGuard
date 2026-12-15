@@ -1,0 +1,288 @@
+name: CD - Automated Reconcilement and Security
+
+# Despliegue continuo (Hito 4):
+#   1. Se dispara solo cuando el CI termina con éxito tras un push a main (las
+#      imágenes ya están publicadas en GHCR con la etiqueta sha-<commit>).
+#   2. reconcile: auditoría del patrón reconciliador. `terraform plan -refresh-only
+#      -detailed-exitcode` compara la nube real con el estado de Terraform; si alguien
+#      ha cambiado recursos a mano (drift) el pipeline se detiene y no despliega.
+#      Lanzándolo a mano con force_reconcile=true, el drift no detiene el pipeline:
+#      el `terraform apply` del despliegue devuelve la nube a lo que dice el código.
+#   3. deploy: copia las imágenes de GHCR a Artifact Registry (misma región europea,
+#      Cloud Run no puede tirar de ghcr.io) y Terraform crea una revisión nueva e
+#      inmutable de cada servicio (imagen fijada por digest). Cloud Run no pasa el
+#      tráfico a la revisión nueva hasta que supera su startup probe: sin downtime.
+#
+# Seguridad (modelo de responsabilidad compartida):
+#   - Sin claves de larga duración: GitHub se autentica en GCP con Workload Identity
+#     Federation (OIDC). Todas las credenciales viven en GitHub Secrets.
+#   - Identidad creada por infra/bootstrap: el proveedor de WIF solo acepta tokens de
+#     este repositorio, de refs/heads/main y de este workflow (cd.yml), y la cuenta
+#     cyberguard-cd tiene solo los roles que Terraform necesita (mínimo privilegio):
+#     run.admin, compute.networkAdmin, cloudscheduler.admin, iam.serviceAccountViewer
+#     y serviceusage.serviceUsageViewer en el proyecto; serviceAccountUser solo sobre
+#     las 4 cuentas de Cloud Run; artifactregistry.writer solo sobre el repositorio de
+#     CyberGuard; secretmanager.admin solo sobre sus 4 secretos; storage.objectUser
+#     solo sobre el bucket del estado. Sin owner/editor ni permisos para crear IAM.
+#
+# Configuración necesaria en GitHub (Settings > Secrets and variables > Actions;
+# `terraform -chdir=infra/bootstrap output github_setup_commands` da los comandos):
+#   Secrets:   GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT,
+#              TF_VAR_NVD_API_KEY, TF_VAR_NVIDIA_API_KEY, TF_VAR_MONGODB_URI,
+#              TF_VAR_QDRANT_API_KEY
+#   Variables: GCP_PROJECT_ID, GCP_REGION (europe-...), TF_STATE_BUCKET, QDRANT_URL
+
+on:
+    workflow_run:
+        workflows: ["CI - Code Quality, Tests & Release"]
+        types:
+            - completed
+        branches:
+            - main
+    # Permite relanzar el despliegue a mano (p. ej. tras reconciliar un drift).
+    workflow_dispatch:
+        inputs:
+            force_reconcile:
+                description: "Si hay drift, no detener: forzar la reconciliación (terraform apply devuelve la nube al estado del código)"
+                type: boolean
+                default: false
+
+# Un único despliegue a la vez; nunca se cancela uno a medias (dejaría el estado bloqueado).
+concurrency:
+    group: cd-production
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+env:
+    TF_VAR_nvd_api_key: ${{ secrets.TF_VAR_NVD_API_KEY }}
+    TF_VAR_nvidia_api_key: ${{ secrets.TF_VAR_NVIDIA_API_KEY }}
+    TF_VAR_mongodb_uri: ${{ secrets.TF_VAR_MONGODB_URI }}
+    TF_VAR_qdrant_api_key: ${{ secrets.TF_VAR_QDRANT_API_KEY }}
+    # Valores no secretos (en el repo no se sube terraform.tfvars).
+    TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+    TF_VAR_region: ${{ vars.GCP_REGION || 'europe-west1' }}
+    TF_VAR_qdrant_url: ${{ vars.QDRANT_URL }}
+    TF_IN_AUTOMATION: "true"
+    TF_INPUT: "false"
+    # Misma versión con la que se escribió el estado remoto (una anterior no lo lee).
+    TF_VERSION: "1.17.3"
+    TF_DIR: ./infra
+    # Commit que pasó el CI (en un lanzamiento manual, el último de la rama).
+    DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+    # ------------------------------------------
+    # 1. Auditoría del reconciliador: detección de drift
+    # ------------------------------------------
+    reconcile:
+        name: Reconciler - Terraform drift check
+        if: >-
+            github.event_name == 'workflow_dispatch' ||
+            (github.event.workflow_run.conclusion == 'success' &&
+             github.event.workflow_run.event == 'push')
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write # token OIDC para Workload Identity Federation
+        steps:
+            - name: Descargar el código del commit validado por el CI
+              uses: actions/checkout@v4
+              with:
+                  ref: ${{ env.DEPLOY_SHA }}
+
+            - name: Comprobar que la región es de la UE (RGPD)
+              run: |
+                  case "$TF_VAR_region" in
+                    europe-*) echo "Región de despliegue: $TF_VAR_region (UE)" ;;
+                    *) echo "::error::La región '$TF_VAR_region' no es europea"; exit 1 ;;
+                  esac
+
+            - name: Autenticarse en Google Cloud (Workload Identity Federation)
+              uses: google-github-actions/auth@v2
+              with:
+                  workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+                  service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+            - name: Instalar Terraform
+              uses: hashicorp/setup-terraform@v3
+              with:
+                  terraform_version: ${{ env.TF_VERSION }}
+                  terraform_wrapper: false
+
+            - name: Terraform init (estado remoto en GCS)
+              working-directory: ${{ env.TF_DIR }}
+              run: >-
+                  terraform init
+                  -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+                  -backend-config="prefix=cyberguard/prod"
+
+            - name: Validar la configuración
+              working-directory: ${{ env.TF_DIR }}
+              run: terraform validate -no-color
+
+            # -refresh-only: solo compara la nube real con el estado. Los cambios del
+            # código que se va a desplegar no cuentan como drift; los manuales sí.
+            #   0 = sin drift | 1 = error | 2 = drift detectado
+            - name: Detectar drift (terraform plan -detailed-exitcode)
+              working-directory: ${{ env.TF_DIR }}
+              env:
+                  FORCE_RECONCILE: ${{ inputs.force_reconcile || false }}
+              run: |
+                  set +e
+                  terraform plan -refresh-only -detailed-exitcode -no-color -lock-timeout=5m > drift.txt 2>&1
+                  code=$?
+                  set -e
+                  cat drift.txt
+                  case $code in
+                    0)
+                      echo "### ✅ Sin drift: la infraestructura coincide con el código" >> "$GITHUB_STEP_SUMMARY"
+                      ;;
+                    2)
+                      if [ "$FORCE_RECONCILE" = "true" ]; then
+                        {
+                          echo "### ⚠️ Drift detectado: reconciliación forzada"
+                          echo "El \`terraform apply\` del despliegue revierte los cambios manuales al estado del código."
+                          echo '```'
+                          sed -n '/changed outside of Terraform/,$p' drift.txt
+                          echo '```'
+                        } >> "$GITHUB_STEP_SUMMARY"
+                        echo "::warning::Drift detectado; se reconcilia en el job de despliegue"
+                        exit 0
+                      fi
+                      {
+                        echo "### ❌ Drift detectado: despliegue detenido"
+                        echo "Se han modificado recursos fuera de Terraform. Para revertirlos, relanza este workflow a mano con \`force_reconcile\`; si el cambio debe quedarse, llévalo al código de \`infra/\`."
+                        echo '```'
+                        sed -n '/changed outside of Terraform/,$p' drift.txt
+                        echo '```'
+                      } >> "$GITHUB_STEP_SUMMARY"
+                      echo "::error::Drift detectado entre la nube y el código de Terraform"
+                      exit 1
+                      ;;
+                    *)
+                      echo "::error::terraform plan ha fallado (código $code)"
+                      exit "$code"
+                      ;;
+                  esac
+
+    # ------------------------------------------
+    # 2. Despliegue de las imágenes de GHCR en Cloud Run
+    # ------------------------------------------
+    deploy:
+        name: Deploy to Cloud Run (immutable revisions)
+        needs: reconcile
+        runs-on: ubuntu-latest
+        environment:
+            name: production
+            url: ${{ steps.smoke.outputs.url }}
+        permissions:
+            contents: read
+            id-token: write
+            packages: read # leer las imágenes privadas de GHCR
+        steps:
+            - name: Descargar el código del commit validado por el CI
+              uses: actions/checkout@v4
+              with:
+                  ref: ${{ env.DEPLOY_SHA }}
+
+            - name: Autenticarse en Google Cloud (Workload Identity Federation)
+              id: gcp
+              uses: google-github-actions/auth@v2
+              with:
+                  workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+                  service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+                  token_format: access_token
+
+            - name: Iniciar sesión en GitHub Container Registry
+              uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Iniciar sesión en Artifact Registry
+              uses: docker/login-action@v3
+              with:
+                  registry: ${{ env.TF_VAR_region }}-docker.pkg.dev
+                  username: oauth2accesstoken
+                  password: ${{ steps.gcp.outputs.access_token }}
+
+            - name: Instalar crane
+              uses: imjasonh/setup-crane@v0.4
+
+            # Copia por digest (sin reconstruir): se despliega exactamente la imagen que
+            # probó y publicó el CI. Terraform recibe las referencias con @sha256.
+            - name: Copiar imágenes GHCR -> Artifact Registry
+              run: |
+                  set -euo pipefail
+                  owner="${GITHUB_REPOSITORY_OWNER,,}"
+                  repo="${GITHUB_REPOSITORY#*/}"; repo="${repo,,}"
+                  tag="sha-${DEPLOY_SHA::7}"
+                  registry="${TF_VAR_region}-docker.pkg.dev/${TF_VAR_project_id}/cyberguard"
+                  images='{}'
+                  # <nombre en GHCR>:<servicio en Terraform>
+                  for pair in backend:backend frontend:frontend qdrant_service:qdrant-service; do
+                    src="ghcr.io/${owner}/${repo}-${pair%%:*}:${tag}"
+                    dst="${registry}/${pair##*:}:${tag}"
+                    echo "-> ${src}  =>  ${dst}"
+                    crane copy --platform linux/amd64 "$src" "$dst"
+                    digest="$(crane digest "$dst")"
+                    images="$(jq -c --arg k "${pair##*:}" --arg v "${registry}/${pair##*:}@${digest}" '. + {($k): $v}' <<< "$images")"
+                  done
+                  echo "TF_VAR_images=${images}" >> "$GITHUB_ENV"
+                  echo "$images" | jq .
+
+            - name: Instalar Terraform
+              uses: hashicorp/setup-terraform@v3
+              with:
+                  terraform_version: ${{ env.TF_VERSION }}
+                  terraform_wrapper: false
+
+            - name: Terraform init (estado remoto en GCS)
+              working-directory: ${{ env.TF_DIR }}
+              run: >-
+                  terraform init
+                  -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+                  -backend-config="prefix=cyberguard/prod"
+
+            - name: Terraform plan
+              id: plan
+              working-directory: ${{ env.TF_DIR }}
+              run: |
+                  set +e
+                  terraform plan -detailed-exitcode -no-color -lock-timeout=5m -out=tfplan
+                  code=$?
+                  set -e
+                  [ "$code" -eq 1 ] && exit 1
+                  echo "changes=$([ "$code" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+            # Cada cambio de imagen crea una revisión nueva de Cloud Run; la anterior
+            # sigue sirviendo hasta que la nueva arranca y supera su startup probe.
+            - name: Terraform apply
+              if: steps.plan.outputs.changes == 'true'
+              working-directory: ${{ env.TF_DIR }}
+              run: terraform apply -no-color -lock-timeout=5m tfplan
+
+            - name: Smoke test de la web pública
+              id: smoke
+              working-directory: ${{ env.TF_DIR }}
+              run: |
+                  set -euo pipefail
+                  url="$(terraform output -raw cloud_run_url)"
+                  echo "url=${url}" >> "$GITHUB_OUTPUT"
+                  for path in / /api/; do
+                    echo "-> ${url}${path}"
+                    curl --fail --silent --show-error --output /dev/null \
+                      --retry 10 --retry-delay 6 --retry-all-errors "${url}${path}"
+                  done
+                  {
+                    echo "### 🚀 Desplegado \`${DEPLOY_SHA::7}\` en ${TF_VAR_region}"
+                    echo "${url}"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Borrar el plan (contiene secretos en claro)
+              if: always()
+              working-directory: ${{ env.TF_DIR }}
+              run: rm -f tfplan drift.txt

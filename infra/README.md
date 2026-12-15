@@ -1,1 +1,0 @@
-Ejecutar desde fuera de la carpeta CyberGuard

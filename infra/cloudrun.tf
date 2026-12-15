@@ -46,10 +46,12 @@ locals {
       if !strcontains(f, "__pycache__") && !strcontains(f, "grpc_gen") && !endswith(f, ".pyc")
     ]))
   }
-  # Referencia inmutable (por digest) de cada imagen subida.
-  image = {
-    for k, img in docker_registry_image.app : k => "${local.registry}/${k}@${img.sha256_digest}"
-  }
+  # Referencia inmutable (por digest) de cada imagen: la que llega del CD (var.images,
+  # copiada desde GHCR) o, si no, la construida con el Docker local.
+  image = merge(
+    { for k, img in docker_registry_image.app : k => "${local.registry}/${k}@${img.sha256_digest}" },
+    var.images,
+  )
 
   # Configuración común del servicio qdrant-service y del job de sincronización.
   qdrant_env = {
@@ -99,7 +101,7 @@ resource "google_artifact_registry_repository" "app" {
 }
 
 resource "docker_registry_image" "app" {
-  for_each = var.enable_cloud_run ? local.images : {}
+  for_each = var.enable_cloud_run ? { for k, v in local.images : k => v if !contains(keys(var.images), k) } : {}
 
   # La etiqueta es el hash del código: cada cambio genera una imagen nueva.
   name          = "${local.registry}/${each.key}:${substr(local.image_hash[each.key], 0, 12)}"
@@ -500,7 +502,7 @@ resource "google_cloud_run_v2_service" "frontend" {
       image = local.image["frontend"]
 
       ports {
-        container_port = 8080 # Caddy escucha en $PORT (ver frontend/Caddyfile)
+        container_port = 8080 # Caddy escucha en $PORT (ver app/frontend/Caddyfile)
       }
 
       resources {

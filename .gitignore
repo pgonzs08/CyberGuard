@@ -75,7 +75,7 @@ build/
 *.sln
 *.swp
 # Terraform
-/infra/.terraform
+.terraform/
 /infra/*.tar.gz
 /infra/terraform
 # Estado y planes: contienen los secretos en texto plano (URI de Mongo, API keys)

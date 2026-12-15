@@ -732,8 +732,23 @@ La infraestructura de CyberGuard en Google Cloud Platform (GCP) se define ínteg
 | `cloudrun.tf` | Despliegue Cloud Native: Cloud Run, Artifact Registry, Cloud NAT, Cloud Scheduler y conexión con MongoDB Atlas y Qdrant Cloud. |
 | `outputs.tf` | Datos útiles tras el despliegue: URL pública, IP de salida y comandos de operación. |
 | `terraform.tfvars.example` | Plantilla de configuración **sin secretos**. |
+| `bootstrap/` | Stack aparte, aplicado una sola vez: identidad del pipeline de CD (Workload Identity Federation y cuenta de servicio con mínimo privilegio). Ver sección 9. |
 
-El directorio `infra/` se ejecuta desde **fuera** de la carpeta del proyecto: la variable `app_source_dir` apunta por defecto a `../CyberGuard`, desde donde se leen el código y los Dockerfiles de cada servicio.
+El código de la aplicación vive en `app/` y todas las operaciones (Docker Compose y Terraform) se lanzan desde la raíz del repositorio:
+
+```
+CyberGuard/
+├── app/                 # Código de los servicios
+│   ├── backend/         # API FastAPI multiagente
+│   ├── frontend/        # SPA React + Vite (Caddy en producción)
+│   ├── qdrant_service/  # Microservicio QDrant Handler
+│   └── deploy/          # Caddyfile del proxy (compose.prod.yml)
+├── infra/               # Terraform (GCP / Cloud Run)
+├── compose.yml          # Entorno local de desarrollo
+└── compose.prod.yml     # Override de producción con Docker Compose
+```
+
+La variable `app_source_dir` apunta por defecto a `../app` (relativo a `infra/`), desde donde Terraform lee el código y los Dockerfiles de cada servicio.
 
 ### 8.3. Arquitectura desplegada (Cloud Native)
 
@@ -804,9 +819,8 @@ Todos los servicios escalan **de 0 a N instancias** (`*_max_instances`, 3 por de
 # 1. Autenticación en GCP (no se guarda ninguna clave en el proyecto)
 gcloud auth application-default login
 
-# 2. Configuración no secreta
-cd infra
-cp terraform.tfvars.example terraform.tfvars   # rellenar project_id, region, qdrant_url...
+# 2. Configuración no secreta (todos los comandos, desde la raíz del repositorio)
+cp infra/terraform.tfvars.example infra/terraform.tfvars   # rellenar project_id, region, qdrant_url...
 
 # 3. Secretos, solo como variables de entorno
 export TF_VAR_nvidia_api_key="..."
@@ -815,19 +829,185 @@ export TF_VAR_qdrant_api_key="..."
 export TF_VAR_nvd_api_key="..."               # opcional, pero recomendable
 
 # 4. Revisar y aplicar
-terraform init
-terraform plan
-terraform apply
+terraform -chdir=infra init -backend-config="bucket=<bucket del estado>"
+terraform -chdir=infra plan
+terraform -chdir=infra apply
 ```
 
-En Windows con Docker Desktop hay que indicar además `docker_host = "npipe:////./pipe/dockerDesktopLinuxEngine"` en `terraform.tfvars`.
+En Windows con Docker Desktop hay que indicar además `docker_host = "npipe:////./pipe/dockerDesktopLinuxEngine"` en `infra/terraform.tfvars`.
 
 Tras el despliegue:
 
-1. `terraform output nat_ip`: autorizar esa IP (`<ip>/32`) en el *Network Access* de MongoDB Atlas.
-2. `terraform output cloud_run_url`: dirección pública de CyberGuard.
-3. `terraform output sync_run_command`: comando para lanzar una sincronización sin esperar a Cloud Scheduler.
+1. `terraform -chdir=infra output nat_ip`: autorizar esa IP (`<ip>/32`) en el *Network Access* de MongoDB Atlas.
+2. `terraform -chdir=infra output cloud_run_url`: dirección pública de CyberGuard.
+3. `terraform -chdir=infra output sync_run_command`: comando para lanzar una sincronización sin esperar a Cloud Scheduler.
 
-Para desplegar una versión nueva basta con volver a ejecutar `terraform apply`. Terraform solo reconstruye las imágenes cuyo código ha cambiado y crea en Cloud Run las revisiones correspondientes.
+Para desplegar una versión nueva basta con volver a ejecutar `terraform -chdir=infra apply`. Terraform solo reconstruye las imágenes cuyo código ha cambiado y crea en Cloud Run las revisiones correspondientes.
 
-> **Estado de Terraform.** El estado (`terraform.tfstate`) se guarda en local y está excluido de Git, igual que `terraform.tfvars`. Contiene en claro los valores de las variables sensibles, así que debe tratarse como un secreto más.
+> **Estado de Terraform.** El estado se guarda en un bucket de Cloud Storage europeo (backend `gcs`, prefijo `cyberguard/prod`), compartido entre las personas del equipo y el pipeline de CD, con bloqueo para que dos `apply` no se pisen. El bucket se indica al inicializar: `terraform -chdir=infra init -backend-config="bucket=<bucket>"`. El estado contiene en claro los valores de las variables sensibles, así que debe tratarse como un secreto más: nunca se sube a Git (`*.tfstate` está en `.gitignore`) y solo la cuenta del CD y los administradores del proyecto pueden leer el bucket.
+
+## 9. Despliegue Continuo, Reconciliación y Seguridad (Hito 4)
+
+Desde este hito, nadie despliega a mano: cada commit en `main` que supera el CI se despliega solo en Cloud Run, después de comprobar que la infraestructura real no se ha desviado del código. El workflow es [`.github/workflows/cd.yml`](.github/workflows/cd.yml).
+
+### 9.1. Flujo completo
+
+```mermaid
+graph LR
+    PUSH[push a main] --> CI
+
+    subgraph CI [ci.yml]
+        LINT[Linters] --> UT[Tests unitarios] --> IT[Tests de integración] --> PUB[Publicar imágenes<br/>en GHCR<br/>sha-&lt;commit&gt;]
+    end
+
+    PUB -->|workflow_run: success| REC
+
+    subgraph CD [cd.yml]
+        REC{{reconcile<br/>terraform plan<br/>-refresh-only<br/>-detailed-exitcode}}
+        REC -->|0: sin drift| DEP[deploy]
+        REC -->|2: drift| STOP[Despliegue detenido]
+        DEP --> COPY[Copiar imágenes<br/>GHCR → Artifact Registry<br/>por digest]
+        COPY --> APPLY[terraform apply<br/>revisiones nuevas en Cloud Run]
+        APPLY --> SMOKE[Smoke test<br/>/ y /api/]
+    end
+```
+
+### 9.2. Workflow de Despliegue Continuo (`cd.yml`)
+
+**Activación automática tras el CI.** El workflow se dispara con `workflow_run` cuando termina `CI - Code Quality, Tests & Release` en la rama `main`. El primer job solo se ejecuta si el CI acabó con `success` y venía de un `push`, de modo que una PR o un CI fallido nunca despliegan. También admite un lanzamiento manual (`workflow_dispatch`), que es la vía para forzar una reconciliación (sección 9.3).
+
+**Se despliega exactamente lo que probó el CI.** El CD hace checkout del commit `head_sha` que validó el CI (no del último de la rama) y usa las imágenes que publicó ese mismo CI en GHCR con la etiqueta `sha-<commit>`. No se vuelve a construir nada.
+
+**De GHCR a la nube.** Cloud Run solo puede ejecutar imágenes de Artifact Registry (o de Docker Hub), así que el job `deploy` copia cada imagen con `crane copy` desde `ghcr.io` al repositorio `cyberguard` de Artifact Registry, en la misma región europea. A continuación obtiene el *digest* (`@sha256:...`) de cada una y se lo pasa a Terraform en la variable `images`. La variable solo acepta referencias por *digest*: una etiqueta que se pudiera mover no pasa la validación.
+
+**Estrategia de actualización: reemplazo inmutable sin caída del servicio.** Cada cambio de imagen hace que Terraform cree una **revisión nueva e inmutable** de cada servicio de Cloud Run. La revisión anterior sigue atendiendo todo el tráfico mientras la nueva arranca. Cloud Run solo le pasa el tráfico cuando supera su *startup probe* (TCP en el puerto 50051 para `qdrant-service`, y el puerto HTTP en el resto). Si la revisión nueva no arranca, el `apply` falla y el tráfico se queda en la anterior, que sigue intacta. Volver atrás es tan simple como relanzar el CD de un commit anterior.
+
+**Verificación.** Tras el `apply`, un *smoke test* pide `/` (SPA) y `/api/` (backend a través del proxy del frontend) a la URL pública, con reintentos. El resultado y la URL aparecen en el resumen de la ejecución y en el entorno `production` de GitHub.
+
+**Concurrencia.** `concurrency: cd-production` con `cancel-in-progress: false` impide que dos despliegues se solapen y que uno se cancele a medias dejando el estado bloqueado.
+
+### 9.3. Auditoría del *Reconciler Pattern* (detección de drift)
+
+Terraform sigue el patrón reconciliador: el código declara el estado deseado y `apply` lleva la nube hacia él. El riesgo es que alguien cambie un recurso desde la consola (abrir el backend a Internet, subir el número de instancias, cambiar una variable de entorno...). Ese cambio no está en Git y el siguiente `apply` lo borraría sin que nadie lo revise.
+
+Por eso el job `reconcile` se ejecuta **antes** de desplegar:
+
+```bash
+terraform plan -refresh-only -detailed-exitcode
+```
+
+`-refresh-only` compara la nube real con el último estado que aplicó Terraform, sin mezclar los cambios del commit que se va a desplegar: lo único que detecta son modificaciones hechas fuera de Terraform. `-detailed-exitcode` traduce el resultado en un código de salida:
+
+| Código | Significado | Acción del pipeline |
+|---|---|---|
+| `0` | La nube coincide con el código | Continúa con el despliegue. |
+| `2` | **Drift**: hay recursos modificados fuera de Terraform | **Detiene el despliegue**. El job falla y el resumen muestra qué recursos cambiaron y cómo. |
+| `1` | Error (credenciales, sintaxis...) | Falla. |
+
+Ante un drift hay dos salidas:
+
+- **Revertir el cambio manual (forzar la reconciliación):** *Actions → CD → Run workflow* con `force_reconcile` marcado. El drift se registra como aviso y el `terraform apply` del job `deploy` devuelve los recursos a lo que dice el código.
+- **Aceptar el cambio:** llevarlo al código de `infra/` con un commit. El siguiente despliegue lo aplicará ya como parte del código.
+
+Antes del `plan`, el mismo job ejecuta `terraform validate` y comprueba que la región de despliegue es europea (sección 9.5).
+
+**Cómo comprobarlo:** cambiar a mano en la consola, por ejemplo, el número máximo de instancias de `cyberguard-frontend` y relanzar el CD. El job `reconcile` falla con `Drift detectado` y el resumen muestra `max_instance_count` cambiado fuera de Terraform. Al relanzarlo con `force_reconcile`, el valor vuelve a 3.
+
+### 9.4. Seguridad: secretos y mínimo privilegio
+
+#### Secretos solo en GitHub Secrets, sin claves de larga duración
+
+El pipeline no usa ninguna clave JSON de cuenta de servicio ni par de llaves SSH (no hay máquinas virtuales: todo es Cloud Run). GitHub se autentica en GCP con **Workload Identity Federation**: cada ejecución pide a GitHub un token OIDC firmado y Google lo cambia por credenciales que caducan en una hora. No hay nada que se pueda filtrar y reutilizar más tarde.
+
+Toda la configuración sensible vive en *Settings → Secrets and variables → Actions*:
+
+| Tipo | Nombre | Contenido |
+|---|---|---|
+| Secret | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Proveedor OIDC (output de `infra/bootstrap`). |
+| Secret | `GCP_SERVICE_ACCOUNT` | Cuenta de servicio del CD (output de `infra/bootstrap`). |
+| Secret | `TF_VAR_NVIDIA_API_KEY`, `TF_VAR_NVD_API_KEY`, `TF_VAR_MONGODB_URI`, `TF_VAR_QDRANT_API_KEY` | Secretos de la aplicación. Terraform los guarda en Secret Manager. |
+| Variable | `GCP_PROJECT_ID`, `GCP_REGION`, `TF_STATE_BUCKET`, `QDRANT_URL` | Configuración no secreta. |
+| Automático | `GITHUB_TOKEN` | Lectura de las imágenes de GHCR (`packages: read`). |
+
+Además: GitHub enmascara los secretos en los logs; el plan de Terraform (que lleva los secretos en claro) se borra al final del job; y cada job declara solo los permisos de `GITHUB_TOKEN` que necesita (`contents: read`, `id-token: write` y, en `deploy`, `packages: read`).
+
+#### Mínimo privilegio en IAM
+
+La identidad del CD se crea con Terraform en [`infra/bootstrap/`](infra/bootstrap/). Tiene dos barreras:
+
+1. **Quién puede obtener credenciales.** El proveedor OIDC solo acepta tokens que cumplan a la vez `repository == pgonzs08/CyberGuard`, `ref == refs/heads/main` y `job_workflow_ref == .../.github/workflows/cd.yml@refs/heads/main`. Una PR, otra rama, otro workflow del mismo repositorio o un fork son rechazados por Google antes de emitir ninguna credencial.
+2. **Qué puede hacer con ellas.** La cuenta `cyberguard-cd` solo tiene los permisos que necesita Terraform para gestionar CyberGuard, y siempre que se puede sobre el recurso concreto y no sobre todo el proyecto:
+
+| Rol | Ámbito | Para qué |
+|---|---|---|
+| `run.admin` | Proyecto | Servicios y job de Cloud Run, incluido su IAM. |
+| `compute.networkAdmin` | Proyecto | VPC, subred, router, IP estática y Cloud NAT. |
+| `cloudscheduler.admin` | Proyecto | Disparador diario de la sincronización. |
+| `iam.serviceAccountViewer` | Proyecto | **Leer** las cuentas de servicio (no crearlas ni modificarlas). |
+| `serviceusage.serviceUsageViewer` | Proyecto | **Leer** qué APIs están activas (no activar otras). |
+| `iam.serviceAccountUser` | Solo las 4 cuentas de Cloud Run | Desplegar servicios que se ejecutan con ellas. |
+| `artifactregistry.writer` | Solo el repositorio `cyberguard` | Subir las imágenes. |
+| `secretmanager.admin` | Solo los 4 secretos de CyberGuard | Actualizar sus versiones. No puede leer otros secretos del proyecto. |
+| `storage.objectUser` | Solo el bucket del estado | Leer y escribir el estado y su bloqueo. |
+
+Quedan fuera a propósito `owner`/`editor`, `iam.serviceAccountAdmin` y `resourcemanager.projectIamAdmin`: con ellos la cuenta podría concederse más permisos a sí misma. La consecuencia es que crear cuentas de servicio o activar APIs nuevas lo hace una persona administradora, no el pipeline. Las cuentas con las que se *ejecuta* la aplicación siguen el mismo principio (sección 8.4).
+
+#### Modelo de Responsabilidad Compartida
+
+| Capa | Responsable | Cómo se cubre |
+|---|---|---|
+| Hardware, red física, centros de datos, hipervisor | Google Cloud | Certificaciones de GCP (ISO 27001, SOC 2...). |
+| Plataforma de ejecución (Cloud Run, parches del SO del host, escalado) | Google Cloud | Servicio gestionado: no hay VMs que parchear. |
+| Cifrado en reposo y en tránsito | Google Cloud (por defecto) + equipo | Cifrado por defecto de GCP; TLS de extremo a extremo (HTTPS público, gRPC con TLS interno). |
+| Identidades y permisos (IAM) | **Equipo** | Cuenta de servicio por componente, CD con mínimo privilegio y WIF sin claves. |
+| Exposición de red | **Equipo** | Solo el frontend es público; backend y qdrant-service, `INGRESS_TRAFFIC_INTERNAL_ONLY`; salida por NAT con IP fija autorizada en Atlas. |
+| Secretos | **Equipo** | GitHub Secrets → Secret Manager (réplica solo en la región europea) → variables de entorno con versión fijada. |
+| Código e imágenes | **Equipo** | Linters, tests y Hadolint en el CI; imágenes inmutables por *digest*; contenedores sin root. |
+| Configuración de la infraestructura | **Equipo** | Todo en Terraform, con auditoría de drift en cada despliegue. |
+| Datos y cumplimiento (RGPD) | **Equipo** | Región europea obligatoria (sección 9.5). |
+
+### 9.5. Gobernanza y cumplimiento del RGPD
+
+Todos los datos de CyberGuard (conversaciones, base vectorial, secretos, imágenes y estado de Terraform) residen en la Unión Europea:
+
+| Dato / recurso | Dónde | Ubicación |
+|---|---|---|
+| Cloud Run, Artifact Registry, VPC y Cloud NAT | GCP | `europe-west1` (Bélgica) |
+| Secretos (Secret Manager) | GCP | Réplica *user-managed* **solo** en `europe-west1` (sin réplica automática global) |
+| Estado de Terraform | Cloud Storage | Bucket en la UE |
+| Base vectorial (CVEs, MITRE ATT&CK) | Qdrant Cloud | `europe-west3` (Frankfurt) |
+| Conversaciones de los usuarios | MongoDB Atlas | Región europea elegida al crear el clúster |
+
+La región europea no es una convención: el código la exige en cuatro puntos y no deja desplegar fuera de la UE.
+
+1. **Validación de Terraform** (`infra/variables.tf` y `infra/bootstrap/variables.tf`): `region` debe empezar por `europe-`; si no, `plan` falla.
+2. **Paso del CD** (`cd.yml`, job `reconcile`): antes de autenticarse en GCP, comprueba que `GCP_REGION` es `europe-*` y aborta si no lo es.
+3. **Bucket del estado** (`infra/bootstrap/main.tf`): una *postcondition* exige que el bucket esté en `EU`, `EUR*` o `europe-*`.
+4. **Secret Manager**: replicación `user_managed` con una única réplica en `var.region`, en lugar de la replicación automática, que podría guardar copias fuera de la UE.
+
+Para demostrarlo sobre la infraestructura desplegada:
+
+```bash
+terraform -chdir=infra output data_location
+gcloud run services list --project <proyecto> --format="table(metadata.name, metadata.labels.'cloud.googleapis.com/location')"
+gcloud secrets describe cyberguard-mongodb-uri --project <proyecto> --format="yaml(replication)"
+gcloud storage buckets describe gs://<bucket> --format="value(location)"
+```
+
+### 9.6. Puesta en marcha del CD (una sola vez)
+
+Requisitos: el stack principal ya aplicado (sección 8.5) y su estado en el bucket de GCS.
+
+```bash
+# 1. Identidad del CD (con una cuenta propietaria del proyecto)
+cp infra/bootstrap/terraform.tfvars.example infra/bootstrap/terraform.tfvars   # project_id, region, state_bucket
+terraform -chdir=infra/bootstrap init -backend-config="bucket=<bucket>"
+terraform -chdir=infra/bootstrap apply
+
+# 2. Secretos y variables de GitHub (GitHub CLI)
+terraform -chdir=infra/bootstrap output -raw github_setup_commands   # ejecutar los comandos que imprime
+```
+
+Por último, en *Settings → Environments → production* se pueden añadir revisores obligatorios o limitar el entorno a la rama `main`. A partir de aquí, cada `push` a `main` que pase el CI se despliega solo.
+
+> Si después se aplica Terraform desde un equipo local sin la variable `images`, Terraform vuelve a construir las imágenes con el Docker local y crea revisiones con ellas. Es el mismo mecanismo de la sección 8.5, pero lo normal a partir de este hito es desplegar solo a través del CD.

@@ -5,7 +5,7 @@ services:
   # ------------------------------------------
   backend:
     build:
-      context: ./backend
+      context: ./app/backend
       dockerfile: Dockerfile
 
     container_name: cyberguard_backend
@@ -16,8 +16,6 @@ services:
     environment:
       NVIDIA_API_KEY: ${NVIDIA_API_KEY}
       MONGO_URI: mongodb://mongo:27017/cyberguard
-      # QDrant Handler: el backend solo consulta (gRPC de solo lectura, README 7.3).
-      # No dispone de credenciales ni de ruta de red hacia Qdrant (README 7.7).
       QDRANT_SERVICE_URL: http://qdrant_service:8080
       QDRANT_SERVICE_HOST: qdrant_service
       QDRANT_SERVICE_PORT: "50051"
@@ -45,7 +43,7 @@ services:
     develop:
       watch:
         - action: sync
-          path: ./backend
+          path: ./app/backend
           target: /app
           ignore:
             - __pycache__/
@@ -55,17 +53,17 @@ services:
             - "*.egg-info/"
 
         - action: rebuild
-          path: ./backend/requirements.txt
+          path: ./app/backend/requirements.txt
 
         - action: rebuild
-          path: ./backend/Dockerfile
+          path: ./app/backend/Dockerfile
 
         # Los stubs gRPC se generan en el build: un cambio del contrato exige reconstruir
         - action: rebuild
-          path: ./backend/proto
+          path: ./app/backend/proto
 
         - action: rebuild
-          path: ./backend/scripts/generate_stubs.sh
+          path: ./app/backend/scripts/generate_stubs.sh
 
 
   # ------------------------------------------
@@ -73,7 +71,7 @@ services:
   # ------------------------------------------
   frontend:
     build:
-      context: ./frontend
+      context: ./app/frontend
       dockerfile: Dockerfile.dev
 
     container_name: cyberguard_frontend
@@ -103,7 +101,7 @@ services:
     develop:
       watch:
         - action: sync
-          path: ./frontend
+          path: ./app/frontend
           target: /app
           ignore:
             - node_modules/
@@ -112,13 +110,13 @@ services:
             - .vite/
 
         - action: rebuild
-          path: ./frontend/package.json
+          path: ./app/frontend/package.json
 
         - action: rebuild
-          path: ./frontend/package-lock.json
+          path: ./app/frontend/package-lock.json
 
         - action: rebuild
-          path: ./frontend/Dockerfile.dev
+          path: ./app/frontend/Dockerfile.dev
 
 
   # ------------------------------------------
@@ -191,7 +189,7 @@ services:
   # ------------------------------------------
   qdrant_service:
     build:
-      context: ./qdrant_service
+      context: ./app/qdrant_service
       dockerfile: Dockerfile
 
     container_name: cyberguard_qdrant_service
@@ -277,24 +275,24 @@ services:
     develop:
       watch:
         - action: sync
-          path: ./qdrant_service/app
+          path: ./app/qdrant_service/app
           target: /app/app
           ignore:
             - __pycache__/
             - "*.pyc"
 
         - action: rebuild
-          path: ./qdrant_service/requirements.txt
+          path: ./app/qdrant_service/requirements.txt
 
         - action: rebuild
-          path: ./qdrant_service/Dockerfile
+          path: ./app/qdrant_service/Dockerfile
 
         # Los stubs gRPC se generan en el build: un cambio del contrato exige reconstruir
         - action: rebuild
-          path: ./qdrant_service/proto
+          path: ./app/qdrant_service/proto
 
         - action: rebuild
-          path: ./qdrant_service/scripts/generate_stubs.sh
+          path: ./app/qdrant_service/scripts/generate_stubs.sh
 
 
 # ------------------------------------------

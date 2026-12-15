@@ -1,6 +1,10 @@
 terraform {
   required_version = ">= 1.5.0"
 
+  # Estado remoto en un bucket de GCS (europeo), compartido con el pipeline de CD.
+  # Configuración parcial: el bucket se pasa en `terraform init -backend-config=...`.
+  backend "gcs" {}
+
   required_providers {
     google = {
       source = "hashicorp/google"

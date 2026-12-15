@@ -1,0 +1,11 @@
+# Copia este archivo a terraform.tfvars. No contiene secretos.
+
+project_id   = "tu-id-de-proyecto"
+region       = "europe-west1"
+state_bucket = "nombre-del-bucket-del-estado"
+
+# github_repository = "pgonzs08/CyberGuard"
+# deploy_branch     = "main"
+
+# Quita "cyberguard-nvd-api-key" si no usas clave del NVD (ese secreto no existe).
+# app_secret_ids = ["cyberguard-nvidia-api-key", "cyberguard-mongodb-uri", "cyberguard-qdrant-api-key"]
