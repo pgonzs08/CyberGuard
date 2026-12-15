@@ -92,6 +92,37 @@ jobs:
               with:
                   ref: ${{ env.DEPLOY_SHA }}
 
+            # Los secretos y variables que no existen llegan como cadena vacía: se
+            # comprueban aquí para fallar con un mensaje claro (ver README, sección 9.6).
+            - name: Comprobar la configuración del repositorio
+              env:
+                  GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+                  GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+                  TF_VAR_NVIDIA_API_KEY: ${{ secrets.TF_VAR_NVIDIA_API_KEY }}
+                  TF_VAR_MONGODB_URI: ${{ secrets.TF_VAR_MONGODB_URI }}
+                  TF_VAR_QDRANT_API_KEY: ${{ secrets.TF_VAR_QDRANT_API_KEY }}
+                  GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+                  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+                  QDRANT_URL: ${{ vars.QDRANT_URL }}
+              run: |
+                  missing=0
+                  for name in GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT TF_VAR_NVIDIA_API_KEY TF_VAR_MONGODB_URI TF_VAR_QDRANT_API_KEY; do
+                    if [ -z "${!name}" ]; then
+                      echo "::error::Falta el secreto de repositorio ${name} (Settings > Secrets and variables > Actions > Secrets)"
+                      missing=1
+                    fi
+                  done
+                  for name in GCP_PROJECT_ID TF_STATE_BUCKET QDRANT_URL; do
+                    if [ -z "${!name}" ]; then
+                      echo "::error::Falta la variable de repositorio ${name} (Settings > Secrets and variables > Actions > Variables)"
+                      missing=1
+                    fi
+                  done
+                  if [ "$missing" -eq 1 ]; then
+                    echo "Los valores de GCP_* salen de: terraform -chdir=infra/bootstrap output -raw github_setup_commands"
+                    exit 1
+                  fi
+
             - name: Comprobar que la región es de la UE (RGPD)
               run: |
                   case "$TF_VAR_region" in
