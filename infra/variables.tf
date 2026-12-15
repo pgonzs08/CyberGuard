@@ -26,9 +26,9 @@ variable "region" {
 # Aplicación
 # ---------------------------------------------------------------------------
 variable "app_source_dir" {
-  description = "Directorio raíz del proyecto CyberGuard (el que contiene compose.yml), relativo a este directorio."
+  description = "Directorio con el código de los servicios (backend, frontend, qdrant_service), relativo a este directorio."
   type        = string
-  default     = "../CyberGuard"
+  default     = "../app"
 }
 
 variable "nvidia_api_key" {
@@ -73,6 +73,19 @@ variable "enable_cloud_run" {
 # ---------------------------------------------------------------------------
 # Cloud Run
 # ---------------------------------------------------------------------------
+variable "images" {
+  description = "Imágenes ya publicadas (las del pipeline de CD), por servicio: backend, frontend y qdrant-service. Referencia por digest (...@sha256:...). Los servicios que no estén aquí se construyen con el Docker local."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for k, v in var.images : contains(["backend", "frontend", "qdrant-service"], k) && can(regex("@sha256:[0-9a-f]{64}$", v))
+    ])
+    error_message = "images solo admite backend, frontend y qdrant-service, con referencias inmutables (...@sha256:<digest>)."
+  }
+}
+
 variable "docker_host" {
   description = "Daemon de Docker con el que se construyen las imágenes. null = DOCKER_HOST o el valor por defecto. Windows con Docker Desktop: npipe:////./pipe/dockerDesktopLinuxEngine"
   type        = string
